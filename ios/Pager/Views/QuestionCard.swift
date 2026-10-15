@@ -15,6 +15,10 @@ struct QuestionCard: View {
         VStack(alignment: .leading, spacing: 12) {
             header
 
+            if question.wasEscalated {
+                escalationNote
+            }
+
             Text(question.question)
                 .font(.system(size: 17, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
@@ -55,7 +59,7 @@ struct QuestionCard: View {
     }
 
     private var header: some View {
-        HStack {
+        HStack(spacing: 7) {
             Text(question.agent)
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(Theme.accent)
@@ -64,7 +68,17 @@ struct QuestionCard: View {
                 .background(Theme.accent.opacity(0.12), in: .rect(cornerRadius: 6))
                 .lineLimit(1)
 
-            Spacer()
+            if let tag = question.tag {
+                Text(tag)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.secondaryText)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.white.opacity(0.07), in: .capsule)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
 
             // Question is Equatable and never changes once polled, so the age
             // would freeze at render time. A timeline re-renders it on its own.
@@ -75,6 +89,17 @@ struct QuestionCard: View {
                     .monospacedDigit()
             }
         }
+    }
+
+    /// Being second in line changes how urgent this is — say so rather than
+    /// letting it look like a fresh question.
+    private var escalationNote: some View {
+        Label(
+            "Passed to you — nobody before you answered",
+            systemImage: "arrow.turn.down.right"
+        )
+        .font(.caption)
+        .foregroundStyle(Theme.accent.opacity(0.9))
     }
 
     private var replyField: some View {

@@ -2,13 +2,18 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @State private var showingProfile = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HeaderBar(live: isLive)
+            HeaderBar(live: isLive, user: model.user) {
+                showingProfile = true
+            }
 
             Group {
                 switch model.screen {
+                case .welcome:
+                    WelcomeView()
                 case .loading:
                     LoadingView()
                 case .error(let message):
@@ -25,6 +30,12 @@ struct RootView: View {
         // A .background never expands its host's size, so the oversized blur
         // circles can't push the layout wider than the screen.
         .background { AmbientBackground() }
+        .sheet(isPresented: $showingProfile) {
+            if let user = model.user {
+                ProfileView(user: user)
+                    .environment(model)
+            }
+        }
     }
 
     private var isLive: Bool {
@@ -33,10 +44,12 @@ struct RootView: View {
     }
 }
 
-/// The only glass in the app that's always on screen. Liquid Glass belongs to
-/// the navigation layer — bars and floating controls — never to content.
+/// The only glass that's always on screen. Liquid Glass belongs to the
+/// navigation layer — bars and floating controls — never to content.
 private struct HeaderBar: View {
     let live: Bool
+    let user: UserInfo?
+    let onProfile: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -49,6 +62,22 @@ private struct HeaderBar: View {
                 .font(.system(size: 17, weight: .semibold, design: .rounded))
 
             Spacer()
+
+            if let user {
+                Button(action: onProfile) {
+                    HStack(spacing: 6) {
+                        Image(systemName: user.isAwakeNow ? "sun.max.fill" : "moon.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(user.isAwakeNow ? Theme.accent : Theme.secondaryText)
+                        Text(user.name)
+                            .font(.footnote.weight(.medium))
+                            .lineLimit(1)
+                    }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white)
+                .accessibilityLabel("Your profile, \(user.isAwakeNow ? "awake" : "asleep")")
+            }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
