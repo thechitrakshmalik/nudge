@@ -1,0 +1,156 @@
+import { db } from "./db.js";
+import type { QuestionRow, TeamRow } from "./db.js";
+import { uuid } from "./ids.js";
+import { sendToSubscriptions } from "./push.js";
+import type { Candidate } from "./routing.js";
+import { buildRoute, markPaged, subscriptionsForUser } from "./routing.js";
+import { signal } from "./waiters.js";
+
+const MAX_QUESTION_LEN = 2000;
+const MAX_OPTIONS = 4;
+const MAX_OPTION_LEN = 60;
+
+/** Floor and ceiling on how long one person holds a question before it moves on. */
+const MIN_STEP_MS = Number(process.env.PAGER_MIN_STEP_MS ?? 45_000);
+const MAX_STEP_MS = Number(process.env.PAGER_MAX_STEP_MS ?? 300_000);
+
+export interface AskInput {
+  question: string;
+  options?: string[];
+  context?: string;
+  agent?: string;
+  tag?: string;
+  timeoutSeconds: number;
+}
+
+/**
+ * How long the current holder gets before the question escalates.
+ *
+ * The remaining time is split across the people still to try, so a full
+ * roster is actually reached before the question expires instead of the
+ * first two people eating the entire window.
+ */
+function stepFor(question: QuestionRow, route: Candidate[]): number {
+  const remainingPeople = Math.max(1, route.length - question.escalation_step);
+  const remainingTime = Math.max(0, question.expires_at - Date.now());
+  const share = remainingTime / remainingPeople;
+  return Math.min(MAX_STEP_MS, Math.max(MIN_STEP_MS, share));
+}
+
+function readRoute(question: QuestionRow): Candidate[] {
+  if (!question.route_plan) return [];
+  try {
+    return JSON.parse(question.route_plan) as Candidate[];
+  } catch {
+    return [];
+  }
+}
+
+function reasonFor(candidate: Candidate, tag: string | null): string {
+  if (candidate.hasTag && tag) {
+    return candidate.awake
+      ? `You're on ${tag} and awake`
+      : `You're on ${tag} — nobody else on ${tag} is awake`;
+  }
+  return candidate.awake ? "You're awake" : "Everyone else has been tried";
+}
+
+async function page(question: QuestionRow, candidate: Candidate): Promise<number> {
+  markPaged(candidate.userId);
+  return sendToSubscriptions(subscriptionsForUser(candidate.userId), {
+    id: question.id,
+    agent: question.agent,
+    question: question.question,
+    options: JSON.parse(question.options) as string[],
+    reason: reasonFor(candidate, question.tag),
+  });
+}
+
+export async function createQuestion(
+  team: TeamRow,
+  deviceId: string,
+  input: AskInput,
+): Promise<{ id: string; delivered: number; route: Candidate[] }> {
+  const options = (input.options ?? [])
+    .filter((o) => typeof o === "string" && o.trim())
+    .slice(0, MAX_OPTIONS)
+    .map((o) => o.trim().slice(0, MAX_OPTION_LEN));
+
+  const tag = input.tag?.trim().toLowerCase().slice(0, 40) || null;
+  const route = buildRoute(team.id, tag);
+  const first = route[0] ?? null;
+
+  const id = uuid();
+  const now = Date.now();
+  const expiresAt = now + input.timeoutSeconds * 1000;
+
+  db.prepare(
+    `INSERT INTO questions
+       (id, device_id, team_id, agent, context, question, options, allow_text,
+        tag, assigned_user_id, escalation_step, escalated_at, route_plan,
+        status, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'pending', ?, ?)`,
+  ).run(
+    id,
+    deviceId,
+    team.id,
+    (input.agent ?? "agent").slice(0, 80),
+    input.context?.slice(0, MAX_QUESTION_LEN) ?? null,
+    input.question.slice(0, MAX_QUESTION_LEN),
+    JSON.stringify(options),
+    1,
+    tag,
+    first?.userId ?? null,
+    now,
+    JSON.stringify(route),
+    now,
+    expiresAt,
+  );
+
+  const question = db
+    .prepare(`SELECT * FROM questions WHERE id = ?`)
+    .get(id) as QuestionRow;
+
+  const delivered = first ? await page(question, first) : 0;
+  return { id, delivered, route };
+}
+
+/**
+ * Move every pending question whose holder has run out of time on to the next
+ * person in its route. Returns how many were advanced.
+ */
+export async function escalateDue(now = Date.now()): Promise<number> {
+  const pending = db
+    .prepare(
+      `SELECT * FROM questions WHERE status = 'pending' AND expires_at > ?`,
+    )
+    .all(now) as QuestionRow[];
+
+  let advanced = 0;
+
+  for (const question of pending) {
+    const route = readRoute(question);
+    const nextStep = question.escalation_step + 1;
+    if (nextStep >= route.length) continue; // nobody left to try
+
+    if (now - question.escalated_at < stepFor(question, route)) continue;
+
+    const next = route[nextStep]!;
+    db.prepare(
+      `UPDATE questions
+         SET assigned_user_id = ?, escalation_step = ?, escalated_at = ?
+       WHERE id = ? AND status = 'pending'`,
+    ).run(next.userId, nextStep, now, question.id);
+
+    const updated = db
+      .prepare(`SELECT * FROM questions WHERE id = ?`)
+      .get(question.id) as QuestionRow;
+
+    await page(updated, next);
+    // Wake the phone that had it so the card leaves their inbox promptly.
+    signal(question.id);
+    advanced++;
+  }
+
+  return advanced;
+}

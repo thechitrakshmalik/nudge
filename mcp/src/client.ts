@@ -5,6 +5,7 @@ export interface AskInput {
   options?: string[];
   context?: string;
   agent?: string;
+  tag?: string;
   timeoutSeconds?: number;
   /** Fired once the page is created, before the wait begins. */
   onSent?: (info: { id: string; delivered: number }) => void;
@@ -48,13 +49,16 @@ export class PagerClient {
   }
 
   /** Create a page without waiting for the reply. */
-  async send(input: AskInput): Promise<{ id: string; delivered: number }> {
+  async send(
+    input: AskInput,
+  ): Promise<{ id: string; delivered: number; routedTo: string | null }> {
     return this.request("/api/questions", {
       method: "POST",
       body: JSON.stringify({
         question: input.question,
         options: input.options ?? [],
         context: input.context,
+        tag: input.tag,
         agent: input.agent ?? "agent",
         timeoutSeconds: input.timeoutSeconds,
       }),

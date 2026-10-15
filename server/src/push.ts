@@ -19,7 +19,7 @@ export function vapidPublicKey(): string {
   return PUBLIC_KEY;
 }
 
-interface SubRow {
+export interface Subscription {
   endpoint: string;
   p256dh: string;
   auth: string;
@@ -30,23 +30,19 @@ export interface PagePayload {
   agent: string;
   question: string;
   options: string[];
+  /** Shown so the recipient knows why it reached them rather than someone else. */
+  reason?: string;
 }
 
 /**
- * Fan a page out to every device subscription. Subscriptions that the push
- * service reports as dead (404/410) are pruned so they don't accumulate.
+ * Deliver to an explicit set of subscriptions. Subscriptions the push service
+ * reports as dead (404/410) are pruned so they don't accumulate.
  */
-export async function sendPage(
-  deviceId: string,
+export async function sendToSubscriptions(
+  subs: Subscription[],
   payload: PagePayload,
 ): Promise<number> {
-  if (!pushConfigured) return 0;
-
-  const subs = db
-    .prepare(
-      `SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE device_id = ?`,
-    )
-    .all(deviceId) as SubRow[];
+  if (!pushConfigured || subs.length === 0) return 0;
 
   const body = JSON.stringify(payload);
   let delivered = 0;
@@ -55,10 +51,7 @@ export async function sendPage(
     subs.map(async (sub) => {
       try {
         await webpush.sendNotification(
-          {
-            endpoint: sub.endpoint,
-            keys: { p256dh: sub.p256dh, auth: sub.auth },
-          },
+          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           body,
           { TTL: 300, urgency: "high" },
         );

@@ -38,7 +38,9 @@ export async function runServer(): Promise<void> {
         "the user is away from the keyboard and this reaches them. " +
         "Always supply 2-4 short, concrete options when the decision is a " +
         "choice — they become one-tap buttons on the lock screen. Keep the " +
-        "question under about 20 words; put detail in `context`.",
+        "question under about 20 words; put detail in `context`. Set `tag` " +
+        "to the area of expertise so the right teammate is paged rather " +
+        "than whoever happens to be nearest.",
       inputSchema: {
         question: z
           .string()
@@ -59,6 +61,16 @@ export async function runServer(): Promise<void> {
             "Optional extra detail shown under the question in the app: " +
               "what you tried, why it matters, what each option implies.",
           ),
+        tag: z
+          .string()
+          .optional()
+          .describe(
+            "Area of expertise this decision belongs to, lowercase and one " +
+              "word — e.g. security, infra, db, billing, legal, design. The " +
+              "server routes to a teammate who owns that tag and is awake, " +
+              "then escalates. Omit only when the question genuinely fits no " +
+              "area; an omitted tag routes purely by who is available.",
+          ),
         timeout_seconds: z
           .number()
           .int()
@@ -68,11 +80,12 @@ export async function runServer(): Promise<void> {
           .describe("How long to wait before giving up. Defaults to 900 (15m)."),
       },
     },
-    async ({ question, options, context, timeout_seconds }) => {
+    async ({ question, options, context, tag, timeout_seconds }) => {
       const result = await client.ask({
         question,
         options,
         context,
+        tag,
         agent: agentLabel(),
         timeoutSeconds: timeout_seconds,
       });

@@ -11,6 +11,31 @@ db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 
 db.exec(`
+  CREATE TABLE IF NOT EXISTS teams (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL DEFAULT 'My team',
+    token        TEXT,
+    invite_code  TEXT,
+    created_at   INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS users (
+    id             TEXT PRIMARY KEY,
+    team_id        TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    name           TEXT NOT NULL DEFAULT 'Teammate',
+    timezone       TEXT NOT NULL DEFAULT 'UTC',
+    hours_start    INTEGER NOT NULL DEFAULT 9,
+    hours_end      INTEGER NOT NULL DEFAULT 22,
+    last_paged_at  INTEGER NOT NULL DEFAULT 0,
+    created_at     INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS user_tags (
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tag          TEXT NOT NULL,
+    PRIMARY KEY (user_id, tag)
+  );
+
   CREATE TABLE IF NOT EXISTS devices (
     id           TEXT PRIMARY KEY,
     secret       TEXT NOT NULL,
@@ -54,17 +79,70 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_subs_device ON push_subscriptions(device_id);
 `);
 
+/* ------------------------------------------------------------------ *
+ * Migration to team routing
+ *
+ * The single-user build made a *device* the unit of identity. Teams need a
+ * person, so devices now hang off users and users off teams. Columns are
+ * added in place rather than rebuilt so an existing database survives.
+ * ------------------------------------------------------------------ */
+
+function addColumn(table: string, column: string, definition: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as {
+    name: string;
+  }[];
+  if (columns.some((c) => c.name === column)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+
+addColumn("devices", "user_id", "TEXT REFERENCES users(id) ON DELETE CASCADE");
+addColumn("questions", "team_id", "TEXT REFERENCES teams(id) ON DELETE CASCADE");
+addColumn("questions", "tag", "TEXT");
+addColumn("questions", "assigned_user_id", "TEXT");
+addColumn("questions", "answered_by_user_id", "TEXT");
+addColumn("questions", "escalation_step", "INTEGER NOT NULL DEFAULT 0");
+addColumn("questions", "escalated_at", "INTEGER NOT NULL DEFAULT 0");
+addColumn("questions", "route_plan", "TEXT");
+
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_questions_team_status
+    ON questions(team_id, status);
+  CREATE INDEX IF NOT EXISTS idx_users_team ON users(team_id);
+  CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
+`);
+
+export interface TeamRow {
+  id: string;
+  name: string;
+  token: string | null;
+  invite_code: string | null;
+  created_at: number;
+}
+
+export interface UserRow {
+  id: string;
+  team_id: string;
+  name: string;
+  timezone: string;
+  hours_start: number;
+  hours_end: number;
+  last_paged_at: number;
+  created_at: number;
+}
+
 export interface DeviceRow {
   id: string;
   secret: string;
   token: string | null;
   name: string;
+  user_id: string | null;
   created_at: number;
 }
 
 export interface QuestionRow {
   id: string;
   device_id: string;
+  team_id: string | null;
   agent: string;
   context: string | null;
   question: string;
@@ -72,6 +150,12 @@ export interface QuestionRow {
   allow_text: number;
   status: "pending" | "answered" | "expired" | "cancelled";
   answer: string | null;
+  tag: string | null;
+  assigned_user_id: string | null;
+  answered_by_user_id: string | null;
+  escalation_step: number;
+  escalated_at: number;
+  route_plan: string | null;
   created_at: number;
   expires_at: number;
   answered_at: number | null;

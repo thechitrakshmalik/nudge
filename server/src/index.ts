@@ -8,16 +8,16 @@ import { fileURLToPath } from "node:url";
 import { relative, resolve } from "node:path";
 
 import { db, sweepExpired } from "./db.js";
-import type { DeviceRow, QuestionRow } from "./db.js";
+import type { DeviceRow, QuestionRow, TeamRow, UserRow } from "./db.js";
+import { createQuestion, escalateDue } from "./dispatch.js";
 import { apiToken, pairingCode, safeEqual, secret, uuid } from "./ids.js";
-import { sendPage, vapidPublicKey } from "./push.js";
+import { vapidPublicKey } from "./push.js";
+import { buildRoute } from "./routing.js";
 import { signal, waitFor } from "./waiters.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const MAX_QUESTION_LEN = 2000;
-const MAX_OPTIONS = 4;
-const MAX_OPTION_LEN = 60;
 const DEFAULT_TIMEOUT_S = 900;
 const MAX_TIMEOUT_S = 3600;
 const LONG_POLL_MS = 25_000;
@@ -25,11 +25,17 @@ const LONG_POLL_MS = 25_000;
 const app = new Hono();
 
 /* ------------------------------------------------------------------ *
- * Auth helpers
+ * Auth
  * ------------------------------------------------------------------ */
 
+interface Session {
+  device: DeviceRow;
+  user: UserRow;
+  team: TeamRow;
+}
+
 /** Phone-side auth: device id in the path, secret in a header. */
-function authDevice(c: Context): DeviceRow | null {
+function authDevice(c: Context): Session | null {
   const id = c.req.param("id");
   const provided = c.req.header("x-device-secret");
   if (!id || !provided) return null;
@@ -37,27 +43,52 @@ function authDevice(c: Context): DeviceRow | null {
   const device = db
     .prepare(`SELECT * FROM devices WHERE id = ?`)
     .get(id) as DeviceRow | undefined;
-  if (!device) return null;
+  if (!device || !safeEqual(device.secret, provided)) return null;
+  if (!device.user_id) return null;
 
-  return safeEqual(device.secret, provided) ? device : null;
+  const user = db
+    .prepare(`SELECT * FROM users WHERE id = ?`)
+    .get(device.user_id) as UserRow | undefined;
+  if (!user) return null;
+
+  const team = db
+    .prepare(`SELECT * FROM teams WHERE id = ?`)
+    .get(user.team_id) as TeamRow | undefined;
+  if (!team) return null;
+
+  return { device, user, team };
 }
 
-/** Agent-side auth: bearer token issued at pairing time. */
-function authToken(c: Context): DeviceRow | null {
+/** Agent-side auth: the bearer token belongs to a team, not a device. */
+function authTeam(c: Context): TeamRow | null {
   const header = c.req.header("authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) return null;
 
-  const device = db
-    .prepare(`SELECT * FROM devices WHERE token = ?`)
-    .get(token) as DeviceRow | undefined;
-  if (!device?.token) return null;
+  const team = db
+    .prepare(`SELECT * FROM teams WHERE token = ?`)
+    .get(token) as TeamRow | undefined;
+  if (!team?.token) return null;
 
-  return safeEqual(device.token, token) ? device : null;
+  return safeEqual(team.token, token) ? team : null;
 }
 
-function unauthorized(c: Context) {
-  return c.json({ error: "unauthorized" }, 401);
+const unauthorized = (c: Context) => c.json({ error: "unauthorized" }, 401);
+
+function tagsFor(userId: string): string[] {
+  return (
+    db
+      .prepare(`SELECT tag FROM user_tags WHERE user_id = ? ORDER BY tag`)
+      .all(userId) as { tag: string }[]
+  ).map((r) => r.tag);
+}
+
+function userName(id: string | null): string | null {
+  if (!id) return null;
+  const row = db.prepare(`SELECT name FROM users WHERE id = ?`).get(id) as
+    | { name: string }
+    | undefined;
+  return row?.name ?? null;
 }
 
 function toPublicQuestion(row: QuestionRow) {
@@ -70,6 +101,10 @@ function toPublicQuestion(row: QuestionRow) {
     allowText: row.allow_text === 1,
     status: row.status,
     answer: row.answer,
+    tag: row.tag,
+    assignedTo: userName(row.assigned_user_id),
+    answeredBy: userName(row.answered_by_user_id),
+    escalationStep: row.escalation_step,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
   };
@@ -80,43 +115,141 @@ function toPublicQuestion(row: QuestionRow) {
  * ------------------------------------------------------------------ */
 
 app.get("/api/health", (c) => c.json({ ok: true }));
-
 app.get("/api/vapid-public-key", (c) => c.json({ key: vapidPublicKey() }));
 
 /* ------------------------------------------------------------------ *
- * Device registration (phone)
+ * Registration — a solo user is simply a team of one
  * ------------------------------------------------------------------ */
 
 app.post("/api/devices", async (c) => {
   const body = await c.req
-    .json<{ name?: string }>()
-    .catch(() => ({}) as { name?: string });
-  const id = uuid();
-  const deviceSecret = secret();
-  const name = (body.name ?? "My phone").slice(0, 60);
+    .json<{ name?: string; inviteCode?: string; timezone?: string }>()
+    .catch(() => ({}) as { name?: string; inviteCode?: string; timezone?: string });
 
+  const now = Date.now();
+  const deviceName = (body.name ?? "My phone").slice(0, 60);
+  const timezone = (body.timezone ?? "UTC").slice(0, 60);
+  const invite = body.inviteCode?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+  let team: TeamRow;
+
+  if (invite) {
+    const found = db
+      .prepare(`SELECT * FROM teams WHERE invite_code = ?`)
+      .get(invite) as TeamRow | undefined;
+    if (!found) return c.json({ error: "unknown invite code" }, 404);
+    team = found;
+  } else {
+    const teamId = uuid();
+    db.prepare(
+      `INSERT INTO teams (id, name, token, invite_code, created_at)
+       VALUES (?, ?, NULL, ?, ?)`,
+    ).run(teamId, "My team", pairingCode(8), now);
+    team = db.prepare(`SELECT * FROM teams WHERE id = ?`).get(teamId) as TeamRow;
+  }
+
+  const userId = uuid();
   db.prepare(
-    `INSERT INTO devices (id, secret, token, name, created_at)
-     VALUES (?, ?, NULL, ?, ?)`,
-  ).run(id, deviceSecret, name, Date.now());
+    `INSERT INTO users (id, team_id, name, timezone, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(userId, team.id, deviceName, timezone, now);
 
-  return c.json({ deviceId: id, deviceSecret, name }, 201);
+  const deviceId = uuid();
+  const deviceSecret = secret();
+  db.prepare(
+    `INSERT INTO devices (id, secret, token, name, user_id, created_at)
+     VALUES (?, ?, NULL, ?, ?, ?)`,
+  ).run(deviceId, deviceSecret, deviceName, userId, now);
+
+  return c.json(
+    { deviceId, deviceSecret, name: deviceName, teamId: team.id },
+    201,
+  );
 });
 
 app.get("/api/devices/:id", (c) => {
-  const device = authDevice(c);
-  if (!device) return unauthorized(c);
+  const session = authDevice(c);
+  if (!session) return unauthorized(c);
+
+  const teammates = db
+    .prepare(`SELECT COUNT(*) AS n FROM users WHERE team_id = ?`)
+    .get(session.team.id) as { n: number };
 
   return c.json({
-    deviceId: device.id,
-    name: device.name,
-    paired: Boolean(device.token),
+    deviceId: session.device.id,
+    name: session.device.name,
+    paired: Boolean(session.team.token),
+    team: {
+      id: session.team.id,
+      name: session.team.name,
+      inviteCode: session.team.invite_code,
+      size: teammates.n,
+    },
+    user: {
+      id: session.user.id,
+      name: session.user.name,
+      timezone: session.user.timezone,
+      hoursStart: session.user.hours_start,
+      hoursEnd: session.user.hours_end,
+      tags: tagsFor(session.user.id),
+    },
   });
 });
 
+/** Working hours, timezone and expertise tags — what routing runs on. */
+app.patch("/api/devices/:id/profile", async (c) => {
+  const session = authDevice(c);
+  if (!session) return unauthorized(c);
+
+  const body = await c.req
+    .json<{
+      name?: string;
+      timezone?: string;
+      hoursStart?: number;
+      hoursEnd?: number;
+      tags?: string[];
+    }>()
+    .catch(() => null);
+  if (!body) return c.json({ error: "invalid body" }, 400);
+
+  const hour = (value: unknown, fallback: number) => {
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 0 && n <= 23 ? n : fallback;
+  };
+
+  db.prepare(
+    `UPDATE users SET name = ?, timezone = ?, hours_start = ?, hours_end = ?
+     WHERE id = ?`,
+  ).run(
+    (body.name ?? session.user.name).slice(0, 60),
+    (body.timezone ?? session.user.timezone).slice(0, 60),
+    hour(body.hoursStart, session.user.hours_start),
+    hour(body.hoursEnd, session.user.hours_end),
+    session.user.id,
+  );
+
+  if (Array.isArray(body.tags)) {
+    const tags = body.tags
+      .filter((t) => typeof t === "string" && t.trim())
+      .map((t) => t.trim().toLowerCase().slice(0, 40))
+      .slice(0, 10);
+
+    const replace = db.transaction(() => {
+      db.prepare(`DELETE FROM user_tags WHERE user_id = ?`).run(session.user.id);
+      const insert = db.prepare(
+        `INSERT OR IGNORE INTO user_tags (user_id, tag) VALUES (?, ?)`,
+      );
+      for (const tag of tags) insert.run(session.user.id, tag);
+    });
+    replace();
+  }
+
+  return c.json({ ok: true, tags: tagsFor(session.user.id) });
+});
+
 app.post("/api/devices/:id/subscription", async (c) => {
-  const device = authDevice(c);
-  if (!device) return unauthorized(c);
+  const session = authDevice(c);
+  if (!session) return unauthorized(c);
 
   const sub = await c.req
     .json<{ endpoint?: string; keys?: { p256dh?: string; auth?: string } }>()
@@ -133,29 +266,26 @@ app.post("/api/devices/:id/subscription", async (c) => {
        device_id = excluded.device_id,
        p256dh    = excluded.p256dh,
        auth      = excluded.auth`,
-  ).run(sub.endpoint, device.id, sub.keys.p256dh, sub.keys.auth, Date.now());
+  ).run(sub.endpoint, session.device.id, sub.keys.p256dh, sub.keys.auth, Date.now());
 
   return c.json({ ok: true });
 });
 
 app.post("/api/devices/:id/pairing-code", (c) => {
-  const device = authDevice(c);
-  if (!device) return unauthorized(c);
+  const session = authDevice(c);
+  if (!session) return unauthorized(c);
 
-  // Only one live code per device — issuing a new one retires the old.
   db.prepare(
     `DELETE FROM pairing_codes WHERE device_id = ? AND claimed_at IS NULL`,
-  ).run(device.id);
+  ).run(session.device.id);
 
   const code = pairingCode();
   const expiresAt = Date.now() + PAIRING_TTL_MS;
 
   db.prepare(
     `INSERT INTO pairing_codes (code, device_id, expires_at) VALUES (?, ?, ?)`,
-  ).run(code, device.id, expiresAt);
+  ).run(code, session.device.id, expiresAt);
 
-  // Before the CLI is published to npm, `npx pager-mcp` doesn't resolve — local
-  // setups override this with an absolute path to the built cli.js.
   return c.json({
     code,
     expiresAt,
@@ -163,53 +293,58 @@ app.post("/api/devices/:id/pairing-code", (c) => {
   });
 });
 
+/** The inbox holds only what is currently routed to you. */
 app.get("/api/devices/:id/questions", (c) => {
-  const device = authDevice(c);
-  if (!device) return unauthorized(c);
+  const session = authDevice(c);
+  if (!session) return unauthorized(c);
 
   sweepExpired();
 
   const rows = db
     .prepare(
       `SELECT * FROM questions
-       WHERE device_id = ? AND status = 'pending'
+       WHERE team_id = ? AND status = 'pending' AND assigned_user_id = ?
        ORDER BY created_at ASC`,
     )
-    .all(device.id) as QuestionRow[];
+    .all(session.team.id, session.user.id) as QuestionRow[];
 
   return c.json({ questions: rows.map(toPublicQuestion) });
 });
 
 app.post("/api/devices/:id/questions/:qid/answer", async (c) => {
-  const device = authDevice(c);
-  if (!device) return unauthorized(c);
+  const session = authDevice(c);
+  if (!session) return unauthorized(c);
 
   const qid = c.req.param("qid");
   const body = await c.req.json<{ answer?: string }>().catch(() => null);
   const answer = body?.answer?.trim();
-
   if (!answer) return c.json({ error: "answer required" }, 400);
 
   const row = db
-    .prepare(`SELECT * FROM questions WHERE id = ? AND device_id = ?`)
-    .get(qid, device.id) as QuestionRow | undefined;
+    .prepare(`SELECT * FROM questions WHERE id = ? AND team_id = ?`)
+    .get(qid, session.team.id) as QuestionRow | undefined;
 
   if (!row) return c.json({ error: "not found" }, 404);
   if (row.status !== "pending") {
     return c.json({ error: `already ${row.status}`, status: row.status }, 409);
   }
+  // Routing is only meaningful if it's enforced — the question has moved on.
+  if (row.assigned_user_id !== session.user.id) {
+    return c.json({ error: "not assigned to you" }, 403);
+  }
 
   db.prepare(
-    `UPDATE questions SET status = 'answered', answer = ?, answered_at = ?
+    `UPDATE questions
+       SET status = 'answered', answer = ?, answered_at = ?, answered_by_user_id = ?
      WHERE id = ? AND status = 'pending'`,
-  ).run(answer.slice(0, MAX_QUESTION_LEN), Date.now(), qid);
+  ).run(answer.slice(0, MAX_QUESTION_LEN), Date.now(), session.user.id, qid);
 
   signal(qid);
   return c.json({ ok: true });
 });
 
 /* ------------------------------------------------------------------ *
- * Pairing (CLI claims a code for a long-lived token)
+ * Pairing — binds the agent token to the team
  * ------------------------------------------------------------------ */
 
 app.post("/api/pair", async (c) => {
@@ -217,9 +352,7 @@ app.post("/api/pair", async (c) => {
   const code = body?.code?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!code) return c.json({ error: "code required" }, 400);
 
-  const row = db
-    .prepare(`SELECT * FROM pairing_codes WHERE code = ?`)
-    .get(code) as
+  const row = db.prepare(`SELECT * FROM pairing_codes WHERE code = ?`).get(code) as
     | { code: string; device_id: string; expires_at: number; claimed_at: number | null }
     | undefined;
 
@@ -227,21 +360,34 @@ app.post("/api/pair", async (c) => {
     return c.json({ error: "invalid or expired code" }, 400);
   }
 
-  const token = apiToken();
+  const device = db
+    .prepare(`SELECT * FROM devices WHERE id = ?`)
+    .get(row.device_id) as DeviceRow | undefined;
+  const user = device?.user_id
+    ? (db.prepare(`SELECT * FROM users WHERE id = ?`).get(device.user_id) as
+        | UserRow
+        | undefined)
+    : undefined;
+  if (!user) return c.json({ error: "device has no owner" }, 400);
+
+  const existing = db
+    .prepare(`SELECT token FROM teams WHERE id = ?`)
+    .get(user.team_id) as { token: string | null };
+
+  // Reuse the team's token so a second agent joins the team rather than
+  // silently locking the first one out.
+  const token = existing.token ?? apiToken();
 
   const claim = db.transaction(() => {
     db.prepare(`UPDATE pairing_codes SET claimed_at = ? WHERE code = ?`).run(
       Date.now(),
       code,
     );
-    db.prepare(`UPDATE devices SET token = ? WHERE id = ?`).run(
-      token,
-      row.device_id,
-    );
+    db.prepare(`UPDATE teams SET token = ? WHERE id = ?`).run(token, user.team_id);
   });
   claim();
 
-  return c.json({ token, deviceId: row.device_id });
+  return c.json({ token, deviceId: row.device_id, teamId: user.team_id });
 });
 
 /* ------------------------------------------------------------------ *
@@ -249,8 +395,8 @@ app.post("/api/pair", async (c) => {
  * ------------------------------------------------------------------ */
 
 app.post("/api/questions", async (c) => {
-  const device = authToken(c);
-  if (!device) return unauthorized(c);
+  const team = authTeam(c);
+  if (!team) return unauthorized(c);
 
   const body = await c.req
     .json<{
@@ -258,7 +404,7 @@ app.post("/api/questions", async (c) => {
       options?: string[];
       agent?: string;
       context?: string;
-      allowText?: boolean;
+      tag?: string;
       timeoutSeconds?: number;
     }>()
     .catch(() => null);
@@ -266,55 +412,52 @@ app.post("/api/questions", async (c) => {
   const question = body?.question?.trim();
   if (!question) return c.json({ error: "question required" }, 400);
 
-  const options = (body?.options ?? [])
-    .filter((o) => typeof o === "string" && o.trim())
-    .slice(0, MAX_OPTIONS)
-    .map((o) => o.trim().slice(0, MAX_OPTION_LEN));
-
   const timeoutSeconds = Math.min(
     Math.max(Number(body?.timeoutSeconds) || DEFAULT_TIMEOUT_S, 30),
     MAX_TIMEOUT_S,
   );
 
-  const id = uuid();
-  const now = Date.now();
+  // Questions are team-scoped now; the device column records which phone's
+  // pairing created the agent token, for provenance only.
+  const anyDevice = db
+    .prepare(
+      `SELECT d.id FROM devices d
+       JOIN users u ON u.id = d.user_id
+       WHERE u.team_id = ? LIMIT 1`,
+    )
+    .get(team.id) as { id: string } | undefined;
+  if (!anyDevice) return c.json({ error: "team has no devices" }, 400);
 
-  db.prepare(
-    `INSERT INTO questions
-       (id, device_id, agent, context, question, options, allow_text,
-        status, created_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-  ).run(
-    id,
-    device.id,
-    (body?.agent ?? "agent").slice(0, 80),
-    body?.context?.slice(0, MAX_QUESTION_LEN) ?? null,
-    question.slice(0, MAX_QUESTION_LEN),
-    JSON.stringify(options),
-    body?.allowText === false ? 0 : 1,
-    now,
-    now + timeoutSeconds * 1000,
-  );
-
-  const delivered = await sendPage(device.id, {
-    id,
-    agent: (body?.agent ?? "agent").slice(0, 80),
-    question: question.slice(0, MAX_QUESTION_LEN),
-    options,
+  const { id, delivered, route } = await createQuestion(team, anyDevice.id, {
+    question,
+    options: body?.options,
+    context: body?.context,
+    agent: body?.agent,
+    tag: body?.tag,
+    timeoutSeconds,
   });
 
-  return c.json({ id, delivered, expiresAt: now + timeoutSeconds * 1000 }, 201);
+  return c.json(
+    {
+      id,
+      delivered,
+      expiresAt: Date.now() + timeoutSeconds * 1000,
+      routedTo: route[0]?.name ?? null,
+      routeLength: route.length,
+    },
+    201,
+  );
 });
 
 app.get("/api/questions/:id/wait", async (c) => {
-  const device = authToken(c);
-  if (!device) return unauthorized(c);
+  const team = authTeam(c);
+  if (!team) return unauthorized(c);
 
   const id = c.req.param("id");
   const read = () =>
     db
-      .prepare(`SELECT * FROM questions WHERE id = ? AND device_id = ?`)
-      .get(id, device.id) as QuestionRow | undefined;
+      .prepare(`SELECT * FROM questions WHERE id = ? AND team_id = ?`)
+      .get(id, team.id) as QuestionRow | undefined;
 
   let row = read();
   if (!row) return c.json({ error: "not found" }, 404);
@@ -336,17 +479,26 @@ app.get("/api/questions/:id/wait", async (c) => {
 });
 
 app.delete("/api/questions/:id", (c) => {
-  const device = authToken(c);
-  if (!device) return unauthorized(c);
+  const team = authTeam(c);
+  if (!team) return unauthorized(c);
 
   const id = c.req.param("id");
   db.prepare(
     `UPDATE questions SET status = 'cancelled'
-     WHERE id = ? AND device_id = ? AND status = 'pending'`,
-  ).run(id, device.id);
+     WHERE id = ? AND team_id = ? AND status = 'pending'`,
+  ).run(id, team.id);
 
   signal(id);
   return c.json({ ok: true });
+});
+
+/** Who would a question with this tag reach, and in what order. */
+app.get("/api/teams/route-preview", (c) => {
+  const team = authTeam(c);
+  if (!team) return unauthorized(c);
+
+  const tag = c.req.query("tag") ?? null;
+  return c.json({ tag, route: buildRoute(team.id, tag) });
 });
 
 /* ------------------------------------------------------------------ *
@@ -354,16 +506,16 @@ app.delete("/api/questions/:id", (c) => {
  * ------------------------------------------------------------------ */
 
 const webDir = resolve(fileURLToPath(new URL("../../web", import.meta.url)));
-// serveStatic resolves `root` against cwd, which differs between `npm run dev`
-// (server/) and a root-level start — so hand it a cwd-relative path.
 const webRoot = relative(process.cwd(), webDir) || ".";
 
 app.use("/*", serveStatic({ root: webRoot }));
 app.get("/*", serveStatic({ path: `${webRoot}/index.html` }));
 
 setInterval(sweepExpired, 60_000).unref();
+setInterval(() => {
+  escalateDue().catch((err) => console.error("[escalate]", err));
+}, 15_000).unref();
 
 serve({ fetch: app.fetch, port: PORT }, (info) => {
   console.log(`[pager] listening on http://localhost:${info.port}`);
-  console.log(`[pager] serving PWA from ${webDir}`);
 });
