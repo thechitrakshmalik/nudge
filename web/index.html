@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Pager</title>
+    <meta name="theme-color" content="#0b0d10" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="Pager" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <span class="dot" id="statusDot"></span>
+        <h1>Pager</h1>
+      </div>
+      <button class="ghost" id="setupBtn" hidden>Setup</button>
+    </header>
+
+    <main id="main">
+      <section id="loading" class="pane">
+        <p class="muted">Starting up…</p>
+      </section>
+
+      <!-- Step 1: notifications -->
+      <section id="permission" class="pane" hidden>
+        <h2>Turn on notifications</h2>
+        <p class="muted">
+          This is the whole product. Your agent asks, your phone buzzes, you
+          tap. Without this, Pager can't reach you.
+        </p>
+        <button class="primary" id="enableBtn">Enable notifications</button>
+        <p class="warn" id="permError" hidden></p>
+        <details>
+          <summary>On iPhone this won't work in Safari yet</summary>
+          <p class="muted small">
+            iOS only allows web push for apps added to the Home Screen. Tap the
+            Share button, choose <strong>Add to Home Screen</strong>, then open
+            Pager from the icon and come back here.
+          </p>
+        </details>
+      </section>
+
+      <!-- Step 2: pair -->
+      <section id="pairing" class="pane" hidden>
+        <h2>Connect your agent</h2>
+        <div class="code" id="pairCode"></div>
+        <p class="muted small" id="codeExpiry"></p>
+        <p class="muted">Run this on the machine your agent runs on:</p>
+        <pre class="cmd" id="pairCmd"><code></code></pre>
+        <button class="ghost small" id="copyBtn">Copy command</button>
+        <button class="ghost small" id="skipPair">I've already paired</button>
+      </section>
+
+      <!-- Step 3: the inbox -->
+      <section id="inbox" class="pane" hidden>
+        <div id="empty" class="empty" hidden>
+          <div class="pulse"></div>
+          <p>No pages.</p>
+          <p class="muted small">Your agents are running unblocked.</p>
+        </div>
+        <div id="cards"></div>
+      </section>
+    </main>
+
+    <script src="/idb.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

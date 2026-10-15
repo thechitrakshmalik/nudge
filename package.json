@@ -1,0 +1,14 @@
+{
+  "name": "pager",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "server",
+    "mcp"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=server",
+    "build": "npm run build --workspace=server && npm run build --workspace=mcp",
+    "keys": "node server/scripts/gen-vapid.js"
+  }
+}

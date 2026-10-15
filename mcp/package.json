@@ -1,0 +1,24 @@
+{
+  "name": "pager-mcp",
+  "version": "0.1.0",
+  "description": "Get paged on your phone when your AI agent needs a decision.",
+  "type": "module",
+  "bin": {
+    "pager-mcp": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
