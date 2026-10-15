@@ -30,8 +30,13 @@ actor PagerAPI {
 
     init() {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 20
-        config.waitsForConnectivity = true
+        config.timeoutIntervalForRequest = 10
+        // Deliberately NOT waitsForConnectivity: it parks the request until a
+        // route appears instead of failing, which showed up as a spinner that
+        // never resolved when the server was simply down. An app whose whole
+        // job is reaching a server has to say so quickly when it can't.
+        config.waitsForConnectivity = false
+        config.timeoutIntervalForResource = 20
         session = URLSession(configuration: config)
     }
 
