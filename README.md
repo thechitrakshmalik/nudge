@@ -1,120 +1,100 @@
 # Pager
 
-Your agent hits a decision it can't make. Your phone buzzes. You tap an answer.
-The agent keeps going.
+**Your agent hits a decision it can't make. The right person's phone buzzes. They tap an answer. The agent carries on.**
 
-Background agents block on human input constantly, and you find out twenty
-minutes later. Pager closes that gap to about four seconds — and it works across
-every agent you run, not just one vendor's.
+Background agents block on human input constantly, and you find out twenty minutes later. Pager closes that gap to a few seconds — and on a team, it pages *whoever is qualified and awake* rather than everyone at once.
+
+<p align="center">
+  <img src="docs/screenshots/inbox.png" width="320" alt="A security question routed to Sam, with one-tap options" />
+  <img src="docs/screenshots/profile.png" width="320" alt="Profile screen showing working hours, timezone and expertise tags" />
+</p>
+
+## How routing works
+
+A question carries a tag. Expertise filters; availability orders within it:
+
+| | Who gets it |
+|---|---|
+| 1 | Has the tag **and** awake |
+| 2 | Has the tag, asleep |
+| 3 | No tag match, awake |
+| 4 | Everyone else |
+
+Ties break toward whoever was paged least recently. If nobody answers, it walks down the list one person at a time, splitting the remaining time so a whole team is actually reached before the question expires.
+
+Routing is enforced, not advisory — answering something assigned to someone else returns `403`, and every answer records **who** decided. That audit trail is the point.
 
 ```
-agent ──ask_human──▶ pager server ──web push──▶ your phone
-  ▲                                                  │
-  └──────────────── answer ◀─────────────────────────┘
+$ curl -XPOST $PAGER/api/questions -d '{"question":"Rotate the leaked key?","tag":"security"}'
+{"routedTo":"Sam","routeLength":3}      # Priya owns security too, but it's 02:00 for her
 ```
 
-## Layout
+## The three pieces
 
-| Path      | What it is                                                      |
-| --------- | --------------------------------------------------------------- |
-| `server/` | Hono + SQLite API. Holds the agent's long-poll, sends the push.  |
-| `web/`    | The phone app. Vanilla PWA, no build step.                       |
-| `mcp/`    | The MCP server agents plug into, published as `pager-mcp`.       |
+| | What it is |
+|---|---|
+| `server/` | Hono + SQLite. Holds the agent's long-poll, decides routing, sends the push. |
+| `mcp/` | The [MCP](https://modelcontextprotocol.io) server agents plug into — gives them `ask_human` and `notify_human`. |
+| `ios/` | Native SwiftUI app (iOS 26+, Liquid Glass). |
+| `web/` | The original PWA. Superseded by the native app, kept as a reference. |
 
-## Running it locally
+## Running it
 
 ```bash
 npm install
-npm run keys          # one-time: generates VAPID keys into .env
+npm run keys          # one-time: generates web-push VAPID keys into .env
 npm run dev           # http://localhost:8787
 ```
 
-Then, on your phone:
-
-1. Open the server URL. On iPhone you **must** use Share → *Add to Home Screen*
-   and open it from the icon — iOS only allows web push for installed PWAs.
-2. Tap **Enable notifications**.
-3. Copy the pairing command it shows you.
-
-On the machine your agent runs on:
+Open the server URL on a phone, tap **Create my team**, and it shows a pairing code. On the machine your agent runs on:
 
 ```bash
 npx pager-mcp pair <CODE> --server <your-server-url>
 claude mcp add pager -- npx -y pager-mcp
 ```
 
-The phone jumps to the inbox by itself once pairing lands. Confirm the whole
-loop with a real page:
+Teammates join with the invite code from the profile screen. Each person sets their own timezone, working hours, and expertise tags — that's what routing runs on.
 
-```bash
-npx pager-mcp test
-```
+> **Phones can't reach `localhost`.** Service workers and the Push API need HTTPS, so use a tunnel: `cloudflared tunnel --url http://localhost:8787`. Your Mac's LAN IP over plain HTTP won't work — the service worker won't even register.
 
-It buzzes your phone, waits for you to tap, and prints the answer it got back.
+## What your agent gets
 
-### Reaching localhost from your phone
+**`ask_human`** — pages a teammate and blocks until answered. Pass a `tag` so the right person is reached, and 2–4 short `options` that become one-tap buttons. Returns the answer as tool output; on timeout it returns an error telling the agent not to retry blindly.
 
-You need an **HTTPS tunnel** — there is no way around it. Service workers and
-the Push API only exist in a secure context, and the sole exception is
-`localhost` itself. Hitting your Mac's LAN IP over plain `http://` will not
-merely fail to notify you; the service worker won't register at all, so the app
-never gets past the first screen.
-
-```bash
-brew install cloudflared
-cloudflared tunnel --url http://localhost:8787
-```
-
-That prints a `https://<random>.trycloudflare.com` URL. Open **that** on your
-phone. `npx localtunnel --port 8787` also works without installing anything,
-but it puts an interstitial page in front of the tunnel that's awkward on
-mobile.
-
-Note that this exposes your local server to the public internet for as long as
-the tunnel runs. Pairing codes expire in 10 minutes and questions are scoped to
-a device, but there's no account system — kill the tunnel when you're done.
-
-## The tools your agent gets
-
-**`ask_human`** — pages the phone and blocks until answered. Pass 2–4 short
-options and the first two become buttons on the lock screen, answerable without
-opening the app. Returns the answer as tool output; on timeout it returns an
-error telling the agent not to retry blindly.
-
-**`notify_human`** — one-way ping for "done", "deployed", "this failed". Returns
-immediately.
+**`notify_human`** — one-way ping for "done", "deployed", "this failed". Returns immediately.
 
 ## Configuration
 
-| Variable            | Purpose                                  | Default                 |
-| ------------------- | ---------------------------------------- | ----------------------- |
-| `PORT`              | Server port                              | `8787`                  |
-| `PAGER_DB`          | SQLite file location                     | `server/data/pager.db`  |
-| `VAPID_*`           | Web push keys, written by `npm run keys` | —                       |
-| `PAGER_SERVER`      | Server URL the MCP client talks to       | `http://localhost:8787` |
-| `PAGER_TOKEN`       | Skips pairing (CI, containers)           | —                       |
-| `PAGER_AGENT`       | Label shown on the phone                 | current directory name  |
-| `PAGER_CONFIG`      | Where pairing creds live                 | `~/.pager/config.json`  |
+| Variable | Purpose | Default |
+|---|---|---|
+| `PORT` | Server port | `8787` |
+| `PAGER_DB` | SQLite file | `server/data/pager.db` |
+| `VAPID_*` | Web push keys, written by `npm run keys` | — |
+| `PAGER_MIN_STEP_MS` | Floor on how long one person holds a question | `45000` |
+| `PAGER_SERVER` | Server URL the MCP client talks to | `http://localhost:8787` |
+| `PAGER_TOKEN` | Skips pairing (CI, containers) | — |
+| `PAGER_AGENT` | Label shown on the phone | current directory name |
 
 ## Tests
 
-Both suites run against a live server (`npm run dev` in another terminal):
+Four suites, 68 checks. The first runs standalone; the rest need `npm run dev` in another terminal.
 
 ```bash
-node server/scripts/e2e.js      # API, auth, pairing, long-poll, isolation
-node mcp/scripts/e2e-mcp.js     # real JSON-RPC handshake and tool calls
+node server/scripts/test-routing.js   # routing: tiers, timezone wrap, tiebreaks
+node server/scripts/e2e.js            # API, auth, pairing, long-poll, isolation
+node server/scripts/e2e-team.js       # a real 3-person team, routing + escalation
+node mcp/scripts/e2e-mcp.js           # JSON-RPC handshake and tool calls
 ```
 
-The MCP suite takes ~35s — it waits out a real timeout on purpose.
+## Status — read this before trying it
 
-## Known gaps
+This is a working prototype, not a product. Specifically:
 
-- **Single-user.** A device is the account. There are no logins and no teams.
-- **Tokens don't expire or rotate**, and pairing grants one permanent token.
-- **No delivery retry.** If a push fails, the question still sits in the app
-  inbox, but nothing re-sends it.
-- **iOS needs the PWA installed** before notifications work at all. This is the
-  biggest drop-off point in onboarding by far.
-- **In-memory long-poll waiters** mean a second server process would fall back
-  to ~25s polling instead of instant. Fine for one box, not for horizontal
-  scaling.
+- **Push notifications don't work on the native app yet.** APNs needs a paid Apple Developer account. Until then the iOS app shows questions when you open it, rather than buzzing you. The web PWA does have working push.
+- **Not published.** `pager-mcp` isn't on npm and the app isn't on the App Store, so the commands above won't resolve yet. Run the CLI from `mcp/dist/cli.js` and build the app in Xcode.
+- **No hosting.** The server runs on your machine. A real team needs it on a box that stays up.
+- **No rate limiting**, no token rotation, no push retry. Pairing codes expire in 10 minutes and are single-use, but don't expose this to the open internet and leave it there.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
