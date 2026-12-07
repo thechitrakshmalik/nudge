@@ -1,16 +1,44 @@
 {
   "name": "pager-mcp",
   "version": "0.1.0",
-  "description": "Get paged on your phone when your AI agent needs a decision.",
+  "description": "Get paged on your phone when your AI agent needs a decision. Routes to the teammate who owns the area and is actually awake.",
   "type": "module",
+  "license": "MIT",
+  "author": "Chitraksh Malik (https://github.com/thechitrakshmalik)",
+  "homepage": "https://github.com/thechitrakshmalik/pager#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thechitrakshmalik/pager.git",
+    "directory": "mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/thechitrakshmalik/pager/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude",
+    "ai-agent",
+    "notifications",
+    "push",
+    "human-in-the-loop",
+    "on-call"
+  ],
   "bin": {
     "pager-mcp": "dist/cli.js"
   },
-  "main": "dist/index.js",
-  "files": ["dist"],
+  "main": "dist/server.js",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "tsc",
-    "dev": "tsx src/cli.ts"
+    "dev": "tsx src/cli.ts",
+    "prepublishOnly": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
