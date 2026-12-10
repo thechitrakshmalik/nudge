@@ -99,9 +99,12 @@ This is a working prototype, not a product. Specifically:
 - **Push notifications don't work on the native app yet.** APNs needs a paid Apple Developer account. Until then the iOS app shows questions when you open it, rather than buzzing you. The web PWA does have working push.
 - **Not published.** `pager-mcp` isn't on npm and the app isn't on the App Store, so the commands above won't resolve yet. Run the CLI from `mcp/dist/cli.js` and build the app in Xcode.
 - **No hosting.** The server runs on your machine. A real team needs it on a box that stays up.
-- **Archivo isn't bundled yet.** The interface is built to the Modernist design system, but the typeface falls back to the system font until the files ship with the app.
 - **No rate limiting**, no token rotation, no push retry. Pairing codes expire in 10 minutes and are single-use, but don't expose this to the open internet and leave it there.
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+The interface uses **Archivo** by Omnibus-Type, under the SIL Open Font
+License 1.1. The font files ship with the app; the licence travels with them
+at [ios/Pager/Fonts/OFL.txt](ios/Pager/Fonts/OFL.txt).

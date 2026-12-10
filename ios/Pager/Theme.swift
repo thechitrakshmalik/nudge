@@ -33,7 +33,7 @@ enum Theme {
 enum Font2 {
     private static let archivoAvailable: Bool = {
         UIFont(name: "Archivo-ExtraBold", size: 12) != nil
-            || UIFont(name: "Archivo", size: 12) != nil
+            && UIFont(name: "Archivo-Regular", size: 12) != nil
     }()
 
     /// Display and headings — 800 weight, tight.
@@ -48,7 +48,7 @@ enum Font2 {
         // Font.Weight isn't Comparable, so match the two faces the system
         // actually ships rather than trying to order them.
         let heavier: Set<Font.Weight> = [.semibold, .bold, .heavy, .black]
-        let face = heavier.contains(weight) ? "Archivo-SemiBold" : "Archivo"
+        let face = heavier.contains(weight) ? "Archivo-SemiBold" : "Archivo-Regular"
         return .custom(face, fixedSize: size)
     }
 
