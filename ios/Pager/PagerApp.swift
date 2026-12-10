@@ -10,7 +10,7 @@ struct PagerApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
                 .task {
                     model.connectPush()
                     await model.start()

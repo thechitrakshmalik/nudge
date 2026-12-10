@@ -12,7 +12,7 @@ import type { DeviceRow, QuestionRow, TeamRow, UserRow } from "./db.js";
 import { createQuestion, escalateDue } from "./dispatch.js";
 import { apiToken, pairingCode, safeEqual, secret, uuid } from "./ids.js";
 import { vapidPublicKey } from "./push.js";
-import { buildRoute } from "./routing.js";
+import { buildRoute, isAwake } from "./routing.js";
 import { signal, waitFor } from "./waiters.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -81,6 +81,20 @@ function tagsFor(userId: string): string[] {
       .prepare(`SELECT tag FROM user_tags WHERE user_id = ? ORDER BY tag`)
       .all(userId) as { tag: string }[]
   ).map((r) => r.tag);
+}
+
+/** Wall-clock "HH:MM" where this person is, for the routing screen. */
+function localTimeIn(timezone: string): string | null {
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: timezone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date());
+  } catch {
+    return null;
+  }
 }
 
 function userName(id: string | null): string | null {
@@ -370,6 +384,128 @@ app.post("/api/devices/:id/questions/:qid/answer", async (c) => {
 
   signal(qid);
   return c.json({ ok: true });
+});
+
+/** Who has been asked about one question, in order, with where it stands. */
+app.get("/api/devices/:id/questions/:qid/route", (c) => {
+  const session = authDevice(c);
+  if (!session) return unauthorized(c);
+
+  const row = db
+    .prepare(`SELECT * FROM questions WHERE id = ? AND team_id = ?`)
+    .get(c.req.param("qid"), session.team.id) as QuestionRow | undefined;
+  if (!row) return c.json({ error: "not found" }, 404);
+
+  const plan = row.route_plan
+    ? (JSON.parse(row.route_plan) as {
+        userId: string;
+        name: string;
+        tier: string;
+        awake: boolean;
+        hasTag: boolean;
+      }[])
+    : [];
+
+  const now = Date.now();
+  const stops = plan.map((candidate, index) => {
+    const user = db
+      .prepare(`SELECT * FROM users WHERE id = ?`)
+      .get(candidate.userId) as UserRow | undefined;
+
+    // Recompute availability at read time: the route was frozen when the
+    // question was created, but people wake up while it is still open.
+    const awakeNow = user ? isAwake(user) : candidate.awake;
+
+    let state: "asked" | "current" | "waiting" | "answered";
+    if (row.answered_by_user_id === candidate.userId) state = "answered";
+    else if (row.status !== "pending") state = index <= row.escalation_step ? "asked" : "waiting";
+    else if (index < row.escalation_step) state = "asked";
+    else if (index === row.escalation_step) state = "current";
+    else state = "waiting";
+
+    return {
+      position: index + 1,
+      userId: candidate.userId,
+      name: candidate.name,
+      tier: candidate.tier,
+      hasTag: candidate.hasTag,
+      awake: awakeNow,
+      timezone: user?.timezone ?? "UTC",
+      localTime: user ? localTimeIn(user.timezone) : null,
+      state,
+    };
+  });
+
+  return c.json({
+    question: toPublicQuestion(row),
+    askedAt: row.created_at,
+    escalatedAt: row.escalated_at,
+    expiresAt: row.expires_at,
+    now,
+    stops,
+  });
+});
+
+/** Everything this team has answered, newest first — the audit trail. */
+app.get("/api/devices/:id/history", (c) => {
+  const session = authDevice(c);
+  if (!session) return unauthorized(c);
+
+  const limit = Math.min(Math.max(Number(c.req.query("limit")) || 50, 1), 200);
+  const tag = c.req.query("tag");
+  const mine = c.req.query("mine") === "1";
+
+  const filters: string[] = [`team_id = ?`, `status = 'answered'`];
+  const args: unknown[] = [session.team.id];
+  if (tag) {
+    filters.push(`tag = ?`);
+    args.push(tag.toLowerCase());
+  }
+  if (mine) {
+    filters.push(`answered_by_user_id = ?`);
+    args.push(session.user.id);
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT * FROM questions WHERE ${filters.join(" AND ")}
+       ORDER BY answered_at DESC LIMIT ?`,
+    )
+    .all(...args, limit) as QuestionRow[];
+
+  const entries = rows.map((row) => ({
+    id: row.id,
+    question: row.question,
+    answer: row.answer,
+    agent: row.agent,
+    tag: row.tag,
+    answeredBy: userName(row.answered_by_user_id),
+    answeredAt: row.answered_at,
+    /** Seconds from the agent asking to a human answering. */
+    tookSeconds: row.answered_at
+      ? Math.max(0, Math.round((row.answered_at - row.created_at) / 1000))
+      : null,
+  }));
+
+  const times = entries
+    .map((e) => e.tookSeconds)
+    .filter((t): t is number => t !== null)
+    .sort((a, b) => a - b);
+
+  const tags = (
+    db
+      .prepare(
+        `SELECT DISTINCT tag FROM questions
+         WHERE team_id = ? AND tag IS NOT NULL ORDER BY tag`,
+      )
+      .all(session.team.id) as { tag: string }[]
+  ).map((r) => r.tag);
+
+  return c.json({
+    entries,
+    tags,
+    medianSeconds: times.length ? times[Math.floor(times.length / 2)] : null,
+  });
 });
 
 /* ------------------------------------------------------------------ *

@@ -114,3 +114,80 @@ extension UserInfo {
         return formatter.string(from: Date())
     }
 }
+
+// MARK: - Routing visibility
+
+/// One person's place in a question's escalation order.
+struct RouteStop: Decodable, Identifiable, Equatable {
+    let position: Int
+    let userId: String
+    let name: String
+    let tier: String
+    let hasTag: Bool
+    let awake: Bool
+    let timezone: String
+    let localTime: String?
+    /// asked · current · waiting · answered
+    let state: String
+
+    var id: String { userId }
+
+    var isCurrent: Bool { state == "current" }
+
+    var zoneName: String {
+        timezone.split(separator: "/").last.map {
+            $0.replacingOccurrences(of: "_", with: " ")
+        } ?? timezone
+    }
+
+    /// "infra · awake · Lisbon 14:06"
+    func summary(tag: String?) -> String {
+        var parts: [String] = []
+        if hasTag, let tag { parts.append(tag) }
+        parts.append(awake ? "awake" : "asleep")
+        if let localTime { parts.append("\(zoneName) \(localTime)") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct RouteStatus: Decodable, Equatable {
+    let question: Question
+    let askedAt: Double
+    let expiresAt: Double
+    let now: Double
+    let stops: [RouteStop]
+}
+
+// MARK: - History
+
+struct HistoryEntry: Decodable, Identifiable, Equatable {
+    let id: String
+    let question: String
+    let answer: String?
+    let agent: String
+    let tag: String?
+    let answeredBy: String?
+    let answeredAt: Double?
+    let tookSeconds: Int?
+
+    /// "0:09" — the number the whole product is judged on.
+    var took: String {
+        guard let tookSeconds else { return "—" }
+        return tookSeconds < 60
+            ? "0:\(String(format: "%02d", tookSeconds))"
+            : "\(tookSeconds / 60):\(String(format: "%02d", tookSeconds % 60))"
+    }
+}
+
+struct History: Decodable, Equatable {
+    let entries: [HistoryEntry]
+    let tags: [String]
+    let medianSeconds: Int?
+
+    var median: String {
+        guard let medianSeconds else { return "—" }
+        return medianSeconds < 60
+            ? "0:\(String(format: "%02d", medianSeconds))"
+            : "\(medianSeconds / 60):\(String(format: "%02d", medianSeconds % 60))"
+    }
+}

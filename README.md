@@ -5,8 +5,12 @@
 Background agents block on human input constantly, and you find out twenty minutes later. Pager closes that gap to a few seconds — and on a team, it pages *whoever is qualified and awake* rather than everyone at once.
 
 <p align="center">
-  <img src="docs/screenshots/inbox.png" width="320" alt="A security question routed to Sam, with one-tap options" />
-  <img src="docs/screenshots/profile.png" width="320" alt="Profile screen showing working hours, timezone and expertise tags" />
+  <img src="docs/screenshots/inbox.png" width="260" alt="Inbox: a question routed to one person, with numbered one-tap options" />
+  <img src="docs/screenshots/routing.png" width="260" alt="Who's been asked: the escalation order, who is buzzing now, and each person's local time" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/profile.png" width="260" alt="Profile: working hours on a day bar, expertise tags, team invite code" />
+  <img src="docs/screenshots/history.png" width="260" alt="History: what was asked, who answered, and how long it took" />
 </p>
 
 ## How routing works
@@ -22,7 +26,9 @@ A question carries a tag. Expertise filters; availability orders within it:
 
 Ties break toward whoever was paged least recently. If nobody answers, it walks down the list one person at a time, splitting the remaining time so a whole team is actually reached before the question expires.
 
-Routing is enforced, not advisory — answering something assigned to someone else returns `403`, and every answer records **who** decided. That audit trail is the point.
+Routing is enforced, not advisory — answering something assigned to someone else returns `403`, and every answer records **who** decided. That audit trail is the point, and **History** surfaces it: what was asked, who decided, and how long it took.
+
+**Who's been asked** makes the chain visible while a question is still open — the order, who is buzzing right now, each person's local time, and why they sit where they do.
 
 ```
 $ curl -XPOST $PAGER/api/questions -d '{"question":"Rotate the leaked key?","tag":"security"}'
@@ -35,7 +41,7 @@ $ curl -XPOST $PAGER/api/questions -d '{"question":"Rotate the leaked key?","tag
 |---|---|
 | `server/` | Hono + SQLite. Holds the agent's long-poll, decides routing, sends the push. |
 | `mcp/` | The [MCP](https://modelcontextprotocol.io) server agents plug into — gives them `ask_human` and `notify_human`. |
-| `ios/` | Native SwiftUI app (iOS 26+, Liquid Glass). |
+| `ios/` | Native SwiftUI app (iOS 26+). |
 | `web/` | The original PWA. Superseded by the native app, kept as a reference. |
 
 ## Running it
@@ -93,6 +99,7 @@ This is a working prototype, not a product. Specifically:
 - **Push notifications don't work on the native app yet.** APNs needs a paid Apple Developer account. Until then the iOS app shows questions when you open it, rather than buzzing you. The web PWA does have working push.
 - **Not published.** `pager-mcp` isn't on npm and the app isn't on the App Store, so the commands above won't resolve yet. Run the CLI from `mcp/dist/cli.js` and build the app in Xcode.
 - **No hosting.** The server runs on your machine. A real team needs it on a box that stays up.
+- **Archivo isn't bundled yet.** The interface is built to the Modernist design system, but the typeface falls back to the system font until the files ship with the app.
 - **No rate limiting**, no token rotation, no push retry. Pairing codes expire in 10 minutes and are single-use, but don't expose this to the open internet and leave it there.
 
 ## License

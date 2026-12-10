@@ -8,7 +8,7 @@ struct ProfileView: View {
 
     @State private var edit: ProfileEdit
     @State private var newTag = ""
-    @State private var saved = false
+    @State private var copied = false
 
     private let suggested = ["security", "infra", "db", "backend", "frontend",
                              "billing", "design", "legal", "data", "mobile"]
@@ -18,157 +18,178 @@ struct ProfileView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                identitySection
-                hoursSection
-                tagsSection
-                teamSection
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Profile").font(Font2.heading(22)).tracking(-0.44)
+                Spacer()
+                Button(model.busy ? "Saving…" : "Done") { save() }
+                    .buttonStyle(GhostButton())
+                    .disabled(model.busy)
             }
-            .scrollContentBackground(.hidden)
-            .background { AmbientBackground() }
-            .navigationTitle("You")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 16)
+            .ruleBelow()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    identity
+                    hours
+                    expertise
+                    team
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(saved ? "Saved" : "Save") { save() }
-                        .fontWeight(.semibold)
-                        .disabled(model.busy)
-                }
+                .padding(.bottom, 32)
             }
         }
-        .preferredColorScheme(.dark)
+        .background(Theme.bg)
     }
 
-    // MARK: - Sections
+    // MARK: Identity
 
-    private var identitySection: some View {
-        Section {
-            TextField("Your name", text: $edit.name)
-                .textInputAutocapitalization(.words)
-
-            NavigationLink {
-                TimeZonePicker(selection: $edit.timezone)
-            } label: {
-                LabeledContent("Time zone") {
-                    Text(shortZone(edit.timezone))
-                        .foregroundStyle(Theme.secondaryText)
-                }
+    private var identity: some View {
+        HStack(spacing: 0) {
+            field("Name") {
+                TextField("Your name", text: $edit.name)
+                    .font(Font2.body(16, weight: .semibold))
+                    .textInputAutocapitalization(.words)
             }
-        } header: {
-            Text("Identity")
-        } footer: {
-            Text("Your name is what teammates see on a question you answered.")
+            Rectangle().fill(Theme.divider).frame(width: 1)
+            field("Timezone") {
+                Text(zoneLabel)
+                    .font(Font2.body(16, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+            }
         }
-    }
-
-    private var hoursSection: some View {
-        Section {
-            HourPicker(label: "Start", hour: $edit.hoursStart)
-            HourPicker(label: "End", hour: $edit.hoursEnd)
-
-            LabeledContent("Right now") {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(awakeNow ? Theme.accent : Theme.secondaryText)
-                        .frame(width: 7, height: 7)
-                    Text(awakeNow ? "Awake" : "Asleep")
-                        .foregroundStyle(awakeNow ? Theme.accent : Theme.secondaryText)
-                }
-                .font(.subheadline.weight(.medium))
-            }
-        } header: {
-            Text("Working hours")
-        } footer: {
-            Text(hoursFooter)
+        .padding(.horizontal, 24)
+        .overlay(alignment: .bottom) {
+            InkRule(weight: Theme.hairline, color: Theme.divider)
         }
     }
 
-    private var tagsSection: some View {
-        Section {
-            if !edit.tags.isEmpty {
-                TagFlow(tags: edit.tags) { tag in
-                    withAnimation(.snappy) { edit.tags.removeAll { $0 == tag } }
-                }
-                .padding(.vertical, 4)
+    private func field<Content: View>(
+        _ label: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).sectionLabel()
+            content()
+        }
+        .padding(.vertical, 16)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var zoneLabel: String {
+        let short = edit.timezone.split(separator: "/").last
+            .map { $0.replacingOccurrences(of: "_", with: " ") } ?? edit.timezone
+        return "\(short) · \(localNow)"
+    }
+
+    private var localNow: String {
+        guard let zone = TimeZone(identifier: edit.timezone) else { return "—" }
+        let formatter = DateFormatter()
+        formatter.timeZone = zone
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: Date())
+    }
+
+    // MARK: Hours
+
+    private var hours: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Working hours").sectionLabel()
+
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(pad(edit.hoursStart)):00 — \(pad(edit.hoursEnd)):00")
+                    .font(Font2.mono(20, weight: .bold))
+                Spacer()
+                Tag(text: awakeNow ? "Awake" : "Asleep",
+                    kind: awakeNow ? .accent : .neutral)
             }
+
+            // A day as a bar: the dark band is your window, the accent line
+            // is now. Faster to read than two pickers.
+            dayBar
 
             HStack {
-                TextField("Add an area, e.g. security", text: $newTag)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit { addTag(newTag) }
-                Button("Add") { addTag(newTag) }
-                    .disabled(cleaned(newTag).isEmpty)
+                ForEach(["00", "06", "12", "18", "24"], id: \.self) { mark in
+                    Text(mark)
+                        .font(Font2.mono(11))
+                        .foregroundStyle(Theme.neutral700)
+                    if mark != "24" { Spacer() }
+                }
             }
 
-            if !unusedSuggestions.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
-                        ForEach(unusedSuggestions, id: \.self) { tag in
-                            Button { addTag(tag) } label: {
-                                Text(tag)
-                                    .font(.caption.weight(.medium))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(Color.white.opacity(0.07),
-                                                in: .capsule)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Theme.secondaryText)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-                .listRowInsets(.init(top: 6, leading: 16, bottom: 6, trailing: 0))
+            HStack(spacing: 8) {
+                stepper("Start", hour: $edit.hoursStart)
+                stepper("End", hour: $edit.hoursEnd)
             }
-        } header: {
-            Text("What you're the person for")
-        } footer: {
-            Text("A question tagged `security` goes to a security person who's awake before anyone else. With no tags you're still paged, just later in the order.")
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+        .overlay(alignment: .bottom) {
+            InkRule(weight: Theme.hairline, color: Theme.divider)
         }
     }
 
-    @ViewBuilder
-    private var teamSection: some View {
-        if let team = model.team {
-            Section {
-                LabeledContent("Members", value: "\(team.size)")
+    private var dayBar: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let nowX = nowFraction * width
 
-                if let code = team.inviteCode {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(code)
-                            .font(.system(size: 30, weight: .bold, design: .monospaced))
-                            .kerning(5)
-                            .foregroundStyle(Theme.accent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .padding(.leading, 5)
-                            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Theme.neutral200)
 
-                        ShareLink(
-                            item: "Join me on Pager. Install the app and use invite code \(code)"
-                        ) {
-                            Label("Share invite", systemImage: "square.and.arrow.up")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.glass)
-                    }
-                    .padding(.vertical, 4)
+                // An overnight window wraps, so it draws as two bands.
+                ForEach(Array(bands.enumerated()), id: \.offset) { _, band in
+                    Rectangle()
+                        .fill(Theme.ink)
+                        .frame(width: max(0, (band.1 - band.0) / 24 * width))
+                        .offset(x: band.0 / 24 * width)
                 }
-            } header: {
-                Text("Team")
-            } footer: {
-                Text("Anyone with this code can join and start receiving questions.")
+
+                Rectangle()
+                    .fill(Theme.accent)
+                    .frame(width: 2)
+                    .offset(x: nowX - 1)
             }
         }
+        .frame(height: 16)
     }
 
-    // MARK: - Helpers
+    /// How far through the day it is *where this person is* — not on the
+    /// device, or the marker contradicts the time printed above it.
+    private var nowFraction: Double {
+        var calendar = Calendar(identifier: .gregorian)
+        if let zone = TimeZone(identifier: edit.timezone) { calendar.timeZone = zone }
+        let parts = calendar.dateComponents([.hour, .minute], from: Date())
+        let hour = Double(parts.hour ?? 0)
+        let minute = Double(parts.minute ?? 0)
+        return (hour + minute / 60) / 24
+    }
+
+    /// Working window expressed as one or two spans across a 24-hour day.
+    private var bands: [(Double, Double)] {
+        let start = Double(edit.hoursStart)
+        let end = Double(edit.hoursEnd)
+        if start == end { return [(0, 24)] }
+        if start < end { return [(start, end)] }
+        return [(start, 24), (0, end)]
+    }
+
+    private func stepper(_ label: String, hour: Binding<Int>) -> some View {
+        Button {
+            hour.wrappedValue = (hour.wrappedValue + 1) % 24
+        } label: {
+            HStack {
+                Text("\(label) \(pad(hour.wrappedValue)):00")
+                Spacer()
+                Text("+")
+            }
+        }
+        .buttonStyle(SecondaryBlock(height: 44))
+        .accessibilityLabel("\(label) hour, \(hour.wrappedValue). Tap to advance.")
+    }
 
     private var awakeNow: Bool {
         UserInfo(id: "", name: "", timezone: edit.timezone,
@@ -176,18 +197,47 @@ struct ProfileView: View {
                  tags: []).isAwakeNow
     }
 
-    private var hoursFooter: String {
-        if edit.hoursStart == edit.hoursEnd {
-            return "Start and end match, so you're treated as always on call."
-        }
-        if edit.hoursStart > edit.hoursEnd {
-            return "This window runs overnight, from \(pad(edit.hoursStart)):00 to \(pad(edit.hoursEnd)):00 the next day."
-        }
-        return "You'll be treated as awake between \(pad(edit.hoursStart)):00 and \(pad(edit.hoursEnd)):00 in \(shortZone(edit.timezone))."
-    }
+    // MARK: Expertise
 
-    private var unusedSuggestions: [String] {
-        suggested.filter { !edit.tags.contains($0) }
+    private var expertise: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Expertise · asked first for these").sectionLabel()
+
+            FlowTags(
+                tags: suggested + edit.tags.filter { !suggested.contains($0) },
+                selected: Set(edit.tags)
+            ) { tag in
+                withAnimation(.snappy(duration: 0.15)) {
+                    if edit.tags.contains(tag) {
+                        edit.tags.removeAll { $0 == tag }
+                    } else if edit.tags.count < 10 {
+                        edit.tags.append(tag)
+                    }
+                }
+            }
+
+            HStack(spacing: 0) {
+                TextField("Add another area", text: $newTag)
+                    .font(Font2.body(15))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit(addTag)
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                Rectangle().fill(Theme.ink).frame(width: Theme.rule)
+                Button("Add", action: addTag)
+                    .buttonStyle(SecondaryBlock(height: 44, bordered: false))
+                    .frame(width: 80)
+                    .disabled(cleaned(newTag).isEmpty)
+            }
+            .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+        .overlay(alignment: .bottom) {
+            InkRule(weight: Theme.hairline, color: Theme.divider)
+        }
     }
 
     private func cleaned(_ raw: String) -> String {
@@ -195,111 +245,93 @@ struct ProfileView: View {
             .filter { $0.isLetter || $0.isNumber || $0 == "-" }
     }
 
-    private func addTag(_ raw: String) {
-        let tag = cleaned(raw)
+    private func addTag() {
+        let tag = cleaned(newTag)
         guard !tag.isEmpty, !edit.tags.contains(tag), edit.tags.count < 10 else { return }
-        withAnimation(.snappy) { edit.tags.append(tag) }
+        withAnimation(.snappy(duration: 0.15)) { edit.tags.append(tag) }
         newTag = ""
+    }
+
+    // MARK: Team
+
+    @ViewBuilder
+    private var team: some View {
+        if let team = model.team, let code = team.inviteCode {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Team invite code · \(team.size) \(team.size == 1 ? "member" : "members")")
+                    .sectionLabel()
+
+                HStack(spacing: 0) {
+                    Text(code)
+                        .font(Font2.mono(22, weight: .bold))
+                        .tracking(2.6)
+                        .padding(.leading, 16)
+                    Spacer(minLength: 8)
+                    Button {
+                        UIPasteboard.general.string = code
+                        withAnimation { copied = true }
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.6))
+                            withAnimation { copied = false }
+                        }
+                    } label: {
+                        Text(copied ? "Copied" : "Copy")
+                    }
+                    .buttonStyle(SecondaryBlock(height: 48, bordered: false))
+                    .frame(width: 100)
+                }
+                .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
+
+                ShareLink(item: "Join me on Pager. Install the app and use invite code \(code)") {
+                    HStack {
+                        Text("Share invite")
+                        Spacer()
+                        Text("↗")
+                    }
+                    .font(Font2.body(16, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .padding(.horizontal, 16)
+                    .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+        }
     }
 
     private func save() {
         Task {
-            if await model.saveProfile(edit) {
-                saved = true
-                try? await Task.sleep(for: .seconds(0.4))
-                dismiss()
-            }
+            if await model.saveProfile(edit) { dismiss() }
         }
     }
 }
 
 private func pad(_ hour: Int) -> String { String(format: "%02d", hour) }
 
-private func shortZone(_ identifier: String) -> String {
-    identifier.split(separator: "/").last.map(String.init)?
-        .replacingOccurrences(of: "_", with: " ") ?? identifier
-}
-
-// MARK: - Pieces
-
-private struct HourPicker: View {
-    let label: String
-    @Binding var hour: Int
-
-    var body: some View {
-        Picker(label, selection: $hour) {
-            ForEach(0..<24, id: \.self) { h in
-                Text("\(pad(h)):00").tag(h)
-            }
-        }
-    }
-}
-
-private struct TagFlow: View {
+/// Wrapping row of selectable area tags.
+private struct FlowTags: View {
     let tags: [String]
-    let onRemove: (String) -> Void
+    let selected: Set<String>
+    let onTap: (String) -> Void
 
-    private let columns = [GridItem(.adaptive(minimum: 90), spacing: 8)]
+    private let columns = [GridItem(.adaptive(minimum: 92), spacing: 8)]
 
     var body: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
             ForEach(tags, id: \.self) { tag in
-                Button { onRemove(tag) } label: {
-                    HStack(spacing: 5) {
-                        Text(tag)
-                            .font(.footnote.weight(.medium))
-                            .lineLimit(1)
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .bold))
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
-                    .background(Theme.accent.opacity(0.15), in: .capsule)
+                let on = selected.contains(tag)
+                Button { onTap(tag) } label: {
+                    Text(tag)
+                        .font(Font2.body(14, weight: .semibold))
+                        .foregroundStyle(on ? Theme.bg : Theme.ink)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(on ? Theme.ink : Theme.bg)
+                        .overlay { Rectangle().stroke(Theme.ink, lineWidth: 1.5) }
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Theme.accent)
-                .accessibilityLabel("Remove \(tag)")
             }
         }
-    }
-}
-
-private struct TimeZonePicker: View {
-    @Binding var selection: String
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-
-    private var identifiers: [String] {
-        let all = TimeZone.knownTimeZoneIdentifiers.sorted()
-        guard !query.isEmpty else { return all }
-        return all.filter { $0.localizedCaseInsensitiveContains(query) }
-    }
-
-    var body: some View {
-        List(identifiers, id: \.self) { identifier in
-            Button {
-                selection = identifier
-                dismiss()
-            } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(shortZone(identifier))
-                        Text(identifier)
-                            .font(.caption)
-                            .foregroundStyle(Theme.secondaryText)
-                    }
-                    Spacer()
-                    if identifier == selection {
-                        Image(systemName: "checkmark").foregroundStyle(Theme.accent)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-        }
-        .scrollContentBackground(.hidden)
-        .background { AmbientBackground() }
-        .searchable(text: $query, prompt: "Search time zones")
-        .navigationTitle("Time zone")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -144,6 +144,29 @@ actor PagerAPI {
         return try JSONDecoder().decode(QuestionList.self, from: data).questions
     }
 
+    func route(_ device: Device, questionId: String) async throws -> RouteStatus {
+        let data = try await request(
+            "/api/devices/\(device.deviceId)/questions/\(questionId)/route",
+            device: device
+        )
+        return try JSONDecoder().decode(RouteStatus.self, from: data)
+    }
+
+    func history(
+        _ device: Device,
+        tag: String? = nil,
+        mine: Bool = false
+    ) async throws -> History {
+        var query = "?limit=100"
+        if let tag { query += "&tag=\(tag)" }
+        if mine { query += "&mine=1" }
+        let data = try await request(
+            "/api/devices/\(device.deviceId)/history\(query)",
+            device: device
+        )
+        return try JSONDecoder().decode(History.self, from: data)
+    }
+
     private struct AnswerBody: Encodable { let answer: String }
 
     func answer(_ device: Device, questionId: String, answer: String) async throws {

@@ -215,6 +215,18 @@ final class AppModel {
         }
     }
 
+    // MARK: - Routing visibility and history
+
+    func routeStatus(for questionId: String) async throws -> RouteStatus {
+        guard let device else { throw PagerError.notRegistered }
+        return try await PagerAPI.shared.route(device, questionId: questionId)
+    }
+
+    func history(tag: String?, mine: Bool) async throws -> History {
+        guard let device else { throw PagerError.notRegistered }
+        return try await PagerAPI.shared.history(device, tag: tag, mine: mine)
+    }
+
     // MARK: - Polling
 
     private func startPolling(interval: Duration, tick: @escaping () async -> Void) {

@@ -2,65 +2,62 @@ import SwiftUI
 
 struct InboxView: View {
     @Environment(AppModel.self) private var model
+    let onShowRoute: (Question) -> Void
 
     var body: some View {
-        Group {
-            if model.questions.isEmpty {
-                EmptyInbox()
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 14) {
-                        ForEach(model.questions) { question in
-                            QuestionCard(
-                                question: question,
-                                isAnswering: model.answering.contains(question.id)
-                            ) { answer in
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if model.questions.isEmpty {
+                    EmptyInbox()
+                } else {
+                    ForEach(model.questions) { question in
+                        QuestionCard(
+                            question: question,
+                            isAnswering: model.answering.contains(question.id),
+                            onAnswer: { answer in
                                 Task { await model.answer(question, with: answer) }
-                            }
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .top).combined(with: .opacity),
-                                removal: .scale(scale: 0.96).combined(with: .opacity)
-                            ))
-                        }
+                            },
+                            onShowRoute: { onShowRoute(question) }
+                        )
+                        .transition(.opacity)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 32)
-                    .animation(.snappy(duration: 0.28), value: model.questions)
+                    .animation(.snappy(duration: 0.25), value: model.questions)
                 }
-                .refreshable { await model.refresh() }
             }
         }
+        .refreshable { await model.refresh() }
+        .background(Theme.bg)
     }
 }
 
+/// The normal state. It should read as reassurance, not absence.
 private struct EmptyInbox: View {
-    @State private var breathing = false
-
     var body: some View {
-        VStack(spacing: 10) {
-            Circle()
-                .stroke(Theme.secondaryText.opacity(0.3), lineWidth: 2)
-                .frame(width: 46, height: 46)
-                .overlay {
-                    Circle()
-                        .fill(Theme.secondaryText)
-                        .frame(width: 14, height: 14)
-                        .opacity(breathing ? 0.25 : 1)
+        VStack(alignment: .leading, spacing: 16) {
+            // A fading rank of blocks: quiet, not empty.
+            HStack(spacing: 4) {
+                ForEach(0..<4) { index in
+                    Rectangle()
+                        .fill([Theme.ink, Theme.neutral400, Theme.neutral300, Theme.neutral200][index])
+                        .frame(width: 12, height: 12)
                 }
-                .padding(.bottom, 14)
-
-            Text("No pages")
-                .font(.title3.weight(.semibold))
-
-            Text("Your agents are running unblocked.")
-                .font(.subheadline)
-                .foregroundStyle(Theme.secondaryText)
-        }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 3).repeatForever(autoreverses: true)) {
-                breathing = true
             }
+
+            Text("Nothing needs you.")
+                .font(Font2.heading(40))
+                .tracking(-1.2)
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Your agents are running. If one gets stuck on something only you can answer, your phone will buzz once.")
+                .font(Font2.body(16))
+                .foregroundStyle(Theme.neutral800)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.horizontal, 24)
+        .padding(.top, 48)
+        .padding(.bottom, 32)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ruleBelow()
     }
 }

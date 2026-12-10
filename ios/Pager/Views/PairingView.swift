@@ -2,95 +2,91 @@ import SwiftUI
 
 struct PairingView: View {
     let code: PairingCode
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Connect your agent")
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
-                    Text("Run the command below on the machine your agent runs on.")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondaryText)
-                }
-
-                CodeDisplay(code: code.code)
-
-                Text("Expires in \(code.expiresInMinutes) minutes")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondaryText)
-
-                if let command = code.pairCommand {
-                    CommandBox(command: "\(command) pair \(code.code)")
-                }
-
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.caption)
-                    Text("This screen advances by itself once pairing lands.")
-                        .font(.caption)
-                }
-                .foregroundStyle(Theme.secondaryText)
-                .padding(.top, 2)
-            }
-            .padding(24)
-        }
-    }
-}
-
-/// The code is the one thing a user might read aloud or retype, so it gets
-/// the largest type in the app.
-private struct CodeDisplay: View {
-    let code: String
-
-    var body: some View {
-        Text(code)
-            .font(.system(size: 46, weight: .bold, design: .monospaced))
-            .kerning(8)
-            .foregroundStyle(Theme.accent)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 28)
-            // Trailing kerning pushes the glyphs left of centre; nudge back.
-            .padding(.leading, 8)
-            .glassEffect(.regular, in: .rect(cornerRadius: 22))
-            .accessibilityLabel(
-                Text(code.map(String.init).joined(separator: " "))
-            )
-    }
-}
-
-private struct CommandBox: View {
-    let command: String
+    @Environment(AppModel.self) private var model
     @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Wrap rather than scroll horizontally: a horizontal ScrollView
-            // propagates its content's intrinsic width and blows out the
-            // parent layout, and long paths are easier to read wrapped anyway.
-            Text(command)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(Theme.accent)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 14)
-                .padding(.horizontal, 16)
-                .background(Theme.surface, in: .rect(cornerRadius: 14))
-
-            Button {
-                UIPasteboard.general.string = command
-                withAnimation { copied = true }
-                Task {
-                    try? await Task.sleep(for: .seconds(1.6))
-                    withAnimation { copied = false }
-                }
-            } label: {
-                Label(copied ? "Copied" : "Copy command",
-                      systemImage: copied ? "checkmark" : "doc.on.doc")
-                    .font(.subheadline.weight(.medium))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Pair an agent").font(Font2.heading(22)).tracking(-0.44)
+                Spacer()
             }
-            .buttonStyle(.glass)
+            .padding(.top, 24)
+            .padding(.bottom, 16)
+            .ruleBelow()
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Pairing code").sectionLabel()
+
+                // Six cells divided by rules, not six boxes — one object.
+                HStack(spacing: 0) {
+                    ForEach(Array(code.code.enumerated()), id: \.offset) { index, character in
+                        if index > 0 {
+                            Rectangle().fill(Theme.ink).frame(width: Theme.rule)
+                        }
+                        Text(String(character))
+                            .font(Font2.mono(34, weight: .bold))
+                            .foregroundStyle(Theme.ink)
+                            .frame(maxWidth: .infinity, minHeight: 72)
+                    }
+                }
+                .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
+
+                Text("Expires in \(code.expiresInMinutes) minutes")
+                    .font(Font2.body(14))
+                    .foregroundStyle(Theme.neutral700)
+            }
+            .padding(.top, 32)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Run in your agent's terminal").sectionLabel()
+
+                Text(command)
+                    .font(Font2.mono(13))
+                    .foregroundStyle(Theme.bg)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(Theme.ink)
+
+                Button {
+                    UIPasteboard.general.string = command
+                    withAnimation { copied = true }
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.6))
+                        withAnimation { copied = false }
+                    }
+                } label: {
+                    HStack {
+                        Text(copied ? "Copied" : "Copy command")
+                        Spacer()
+                        Text("⧉")
+                    }
+                }
+                .buttonStyle(SecondaryBlock(height: 48))
+            }
+            .padding(.top, 32)
+
+            Spacer(minLength: 24)
+
+            HStack(spacing: 12) {
+                Rectangle().fill(Theme.accent).frame(width: 10, height: 10)
+                Text("Waiting for agent…")
+                    .font(Font2.body(15, weight: .medium))
+                Spacer()
+            }
+            .padding(.top, 16)
+            .overlay(alignment: .top) { InkRule() }
+            .padding(.bottom, 32)
         }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var command: String {
+        "\(code.pairCommand ?? "npx pager-mcp") pair \(code.code)"
     }
 }

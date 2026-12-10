@@ -1,14 +1,16 @@
 import SwiftUI
 
-/// A question is *content*, not navigation — so per Apple's Liquid Glass rules
-/// it gets an opaque surface, not glass. Glass here would be "glass on glass"
-/// against the header and would hurt legibility of the thing that matters most.
+/// A question is a full-bleed row divided by ink rules, not a floating card.
+/// The question itself is display type — it should be readable at arm's
+/// length, because that is how it will be read.
 struct QuestionCard: View {
     let question: Question
     let isAnswering: Bool
     let onAnswer: (String) -> Void
+    let onShowRoute: () -> Void
 
-    @State private var typed = ""
+    @State private var writing = false
+    @State private var draft = ""
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -16,144 +18,134 @@ struct QuestionCard: View {
             header
 
             if question.wasEscalated {
-                escalationNote
+                Text("Passed to you — nobody before you answered")
+                    .font(Font2.body(13, weight: .semibold))
+                    .foregroundStyle(Theme.accentDeep)
             }
 
             Text(question.question)
-                .font(.system(size: 17, weight: .medium))
+                .font(Font2.heading(24))
+                .tracking(-0.36)
+                .lineSpacing(-3)
+                .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let context = question.context, !context.isEmpty {
                 Text(context)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondaryText)
+                    .font(Font2.body(14))
+                    .foregroundStyle(Theme.neutral800)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if !question.options.isEmpty {
-                VStack(spacing: 8) {
-                    ForEach(question.options, id: \.self) { option in
-                        OptionButton(label: option) { onAnswer(option) }
-                    }
-                }
-                .padding(.top, 2)
+                optionStack
             }
 
-            if question.allowText {
+            if writing {
                 replyField
+            } else if question.allowText {
+                Button("Type an answer instead") {
+                    withAnimation(.snappy(duration: 0.2)) { writing = true }
+                    typing = true
+                }
+                .buttonStyle(GhostButton(size: 14))
             }
         }
-        .padding(16)
-        .background(Theme.surface, in: .rect(cornerRadius: 20))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(Color.white.opacity(0.07), lineWidth: 1)
-        }
-        .opacity(isAnswering ? 0.45 : 1)
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(question.wasEscalated ? Theme.accentPale.opacity(0.5) : Theme.bg)
+        .opacity(isAnswering ? 0.4 : 1)
         .allowsHitTesting(!isAnswering)
-        .overlay {
-            if isAnswering {
-                ProgressView().tint(Theme.accent)
-            }
-        }
+        .ruleBelow()
     }
 
     private var header: some View {
-        HStack(spacing: 7) {
-            Text(question.agent)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(Theme.accent)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Theme.accent.opacity(0.12), in: .rect(cornerRadius: 6))
-                .lineLimit(1)
-
-            if let tag = question.tag {
-                Text(tag)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.secondaryText)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.07), in: .capsule)
+        HStack(spacing: 8) {
+            Button(action: onShowRoute) {
+                Text(question.agent)
+                    .font(Font2.mono(14, weight: .bold))
+                    .foregroundStyle(Theme.accentDeep)
                     .lineLimit(1)
             }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows who has been asked")
 
             Spacer(minLength: 4)
 
-            // Question is Equatable and never changes once polled, so the age
-            // would freeze at render time. A timeline re-renders it on its own.
+            if let tag = question.tag {
+                Tag(text: tag, kind: .outline)
+            }
             TimelineView(.periodic(from: .now, by: 15)) { _ in
-                Text(question.age)
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondaryText)
-                    .monospacedDigit()
+                Tag(text: question.age, kind: .neutral)
             }
         }
     }
 
-    /// Being second in line changes how urgent this is — say so rather than
-    /// letting it look like a fresh question.
-    private var escalationNote: some View {
-        Label(
-            "Passed to you — nobody before you answered",
-            systemImage: "arrow.turn.down.right"
-        )
-        .font(.caption)
-        .foregroundStyle(Theme.accent.opacity(0.9))
+    /// One ink box with the options stacked inside it, divided by rules.
+    /// Each carries its position as a key, which is how people refer to them.
+    private var optionStack: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
+                if index > 0 { InkRule() }
+                Button { onAnswer(option) } label: {
+                    HStack {
+                        Text(option)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Text("\(index + 1)")
+                            .font(Font2.mono(12))
+                            .opacity(0.7)
+                    }
+                }
+                .buttonStyle(index == 0
+                    ? AnyButtonStyle(PrimaryBlock())
+                    : AnyButtonStyle(SecondaryBlock(bordered: false)))
+            }
+        }
+        .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
     }
 
     private var replyField: some View {
-        HStack(spacing: 8) {
-            TextField(
-                question.options.isEmpty ? "Type an answer…" : "Or type an answer…",
-                text: $typed
-            )
-            .textFieldStyle(.plain)
-            .focused($typing)
-            .submitLabel(.send)
-            .onSubmit(send)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(Color.white.opacity(0.05), in: .rect(cornerRadius: 12))
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Your answer goes straight to the agent", text: $draft, axis: .vertical)
+                .font(Font2.body(16))
+                .lineLimit(2...4)
+                .focused($typing)
+                .padding(12)
+                .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
 
-            Button("Send", action: send)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(typed.isEmpty ? Theme.secondaryText : Theme.accent)
-                .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty)
+            HStack(spacing: 8) {
+                Button("Cancel") {
+                    withAnimation(.snappy(duration: 0.2)) { writing = false }
+                    draft = ""
+                }
+                .buttonStyle(GhostButton(size: 14))
+
+                Spacer()
+
+                Button {
+                    let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !value.isEmpty else { return }
+                    typing = false
+                    onAnswer(value)
+                } label: {
+                    HStack(spacing: 8) { Text("Send to agent"); Text("→") }
+                }
+                .buttonStyle(PrimaryBlock(height: 44))
+                .frame(width: 180)
+                .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
         }
-    }
-
-    private func send() {
-        let value = typed.trimmingCharacters(in: .whitespaces)
-        guard !value.isEmpty else { return }
-        typing = false
-        onAnswer(value)
-        typed = ""
     }
 }
 
-private struct OptionButton: View {
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack {
-                Text(label)
-                    .font(.system(size: 15, weight: .medium))
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 8)
-            }
-            .padding(.horizontal, 15)
-            .padding(.vertical, 13)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.07), in: .rect(cornerRadius: 13))
-            .overlay {
-                RoundedRectangle(cornerRadius: 13)
-                    .stroke(Color.white.opacity(0.09), lineWidth: 1)
-            }
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
+/// Lets one ForEach pick between two concrete button styles.
+struct AnyButtonStyle: ButtonStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: ButtonStyle>(_ style: S) {
+        make = { AnyView(style.makeBody(configuration: $0)) }
     }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }
