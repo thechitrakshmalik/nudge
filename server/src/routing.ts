@@ -127,3 +127,15 @@ export function subscriptionsForUser(userId: string) {
     )
     .all(userId) as { endpoint: string; p256dh: string; auth: string }[];
 }
+
+/** Every APNs device token belonging to one person, across their devices. */
+export function apnsTokensForUser(userId: string) {
+  return db
+    .prepare(
+      `SELECT a.token
+       FROM apns_tokens a
+       JOIN devices d ON d.id = a.device_id
+       WHERE d.user_id = ?`,
+    )
+    .all(userId) as { token: string }[];
+}

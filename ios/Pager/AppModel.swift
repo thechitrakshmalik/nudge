@@ -22,12 +22,58 @@ final class AppModel {
 
     private var device: Device?
     private var pollTask: Task<Void, Never>?
+    private var pendingToken: String?
 
     private let inboxInterval: Duration = .seconds(5)
     private let pairingInterval: Duration = .seconds(3)
 
     var team: TeamInfo? { status?.team }
     var user: UserInfo? { status?.user }
+
+    // MARK: - Push
+
+    /// Wire the notification plumbing to this model once, at launch.
+    func connectPush() {
+        AppDelegate.onToken = { [weak self] token in
+            await self?.submitApnsToken(token)
+        }
+        PushService.shared.onReply = { [weak self] questionId, answer in
+            await self?.answerById(questionId, with: answer)
+        }
+        PushService.shared.onOpenQuestion = { _ in
+            Task { [weak self] in await self?.refresh() }
+        }
+        PushService.shared.start()
+    }
+
+    func requestNotifications() async {
+        await PushService.shared.requestAuthorization()
+    }
+
+    private func submitApnsToken(_ token: String) async {
+        // The token can arrive before registration finishes; hold it and
+        // send once there is a device to attach it to.
+        guard let device else {
+            pendingToken = token
+            return
+        }
+        try? await PagerAPI.shared.registerApnsToken(device, token: token)
+    }
+
+    private func flushPendingToken() async {
+        guard let token = pendingToken, let device else { return }
+        pendingToken = nil
+        try? await PagerAPI.shared.registerApnsToken(device, token: token)
+    }
+
+    /// Answer straight from a notification, where there is no card on screen.
+    private func answerById(_ questionId: String, with value: String) async {
+        guard let device else { return }
+        try? await PagerAPI.shared.answer(
+            device, questionId: questionId, answer: value
+        )
+        questions.removeAll { $0.id == questionId }
+    }
 
     // MARK: - Lifecycle
 
@@ -45,6 +91,7 @@ final class AppModel {
         do {
             let latest = try await PagerAPI.shared.status(device)
             status = latest
+            await flushPendingToken()
             if latest.paired {
                 await showInbox()
             } else {

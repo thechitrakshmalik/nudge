@@ -1,9 +1,16 @@
 import { db } from "./db.js";
 import type { QuestionRow, TeamRow } from "./db.js";
 import { uuid } from "./ids.js";
+import { sendApns, tokenIsDead } from "./apns.js";
+import { db as database } from "./db.js";
 import { sendToSubscriptions } from "./push.js";
 import type { Candidate } from "./routing.js";
-import { buildRoute, markPaged, subscriptionsForUser } from "./routing.js";
+import {
+  apnsTokensForUser,
+  buildRoute,
+  markPaged,
+  subscriptionsForUser,
+} from "./routing.js";
 import { signal } from "./waiters.js";
 
 const MAX_QUESTION_LEN = 2000;
@@ -57,13 +64,65 @@ function reasonFor(candidate: Candidate, tag: string | null): string {
 
 async function page(question: QuestionRow, candidate: Candidate): Promise<number> {
   markPaged(candidate.userId);
-  return sendToSubscriptions(subscriptionsForUser(candidate.userId), {
-    id: question.id,
-    agent: question.agent,
-    question: question.question,
-    options: JSON.parse(question.options) as string[],
-    reason: reasonFor(candidate, question.tag),
-  });
+
+  const options = JSON.parse(question.options) as string[];
+  const reason = reasonFor(candidate, question.tag);
+
+  // A person may have the web app on one phone and the native app on another;
+  // both get it, and whoever taps first wins via the pending-status guard.
+  const [web, native] = await Promise.all([
+    sendToSubscriptions(subscriptionsForUser(candidate.userId), {
+      id: question.id,
+      agent: question.agent,
+      question: question.question,
+      options,
+      reason,
+    }),
+    pageApns(question, candidate, options, reason),
+  ]);
+
+  return web + native;
+}
+
+async function pageApns(
+  question: QuestionRow,
+  candidate: Candidate,
+  options: string[],
+  reason: string,
+): Promise<number> {
+  const tokens = apnsTokensForUser(candidate.userId);
+  if (tokens.length === 0) return 0;
+
+  const results = await Promise.all(
+    tokens.map(async ({ token }) => {
+      const result = await sendApns(token, {
+        title: question.agent,
+        body: question.question,
+        // The app registers one category per option count, so the action
+        // buttons on the lock screen match the question.
+        category: `PAGER_${Math.min(options.length, 2)}`,
+        data: {
+          questionId: question.id,
+          options,
+          reason,
+          tag: question.tag,
+        },
+        expiresInSeconds: Math.max(
+          60,
+          Math.floor((question.expires_at - Date.now()) / 1000),
+        ),
+      });
+
+      if (!result.ok && tokenIsDead(result)) {
+        database.prepare(`DELETE FROM apns_tokens WHERE token = ?`).run(token);
+      } else if (!result.ok) {
+        console.error(`[apns] ${result.status} ${result.reason ?? ""}`.trim());
+      }
+      return result.ok ? 1 : 0;
+    }),
+  );
+
+  return results.reduce<number>((a, b) => a + b, 0);
 }
 
 export async function createQuestion(

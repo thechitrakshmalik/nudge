@@ -247,6 +247,35 @@ app.patch("/api/devices/:id/profile", async (c) => {
   return c.json({ ok: true, tags: tagsFor(session.user.id) });
 });
 
+/** Native iOS registers its APNs device token here. */
+app.post("/api/devices/:id/apns-token", async (c) => {
+  const session = authDevice(c);
+  if (!session) return unauthorized(c);
+
+  const body = await c.req
+    .json<{ token?: string; environment?: string }>()
+    .catch(() => null);
+
+  const token = body?.token?.trim();
+  // APNs tokens are lowercase hex; reject anything else rather than storing
+  // junk that will only fail at send time.
+  if (!token || !/^[0-9a-f]{64,200}$/i.test(token)) {
+    return c.json({ error: "invalid device token" }, 400);
+  }
+
+  const environment = body?.environment === "production" ? "production" : "sandbox";
+
+  db.prepare(
+    `INSERT INTO apns_tokens (token, device_id, environment, created_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(token) DO UPDATE SET
+       device_id   = excluded.device_id,
+       environment = excluded.environment`,
+  ).run(token.toLowerCase(), session.device.id, environment, Date.now());
+
+  return c.json({ ok: true });
+});
+
 app.post("/api/devices/:id/subscription", async (c) => {
   const session = authDevice(c);
   if (!session) return unauthorized(c);

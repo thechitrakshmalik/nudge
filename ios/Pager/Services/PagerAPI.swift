@@ -109,6 +109,25 @@ actor PagerAPI {
         )
     }
 
+    private struct ApnsToken: Encodable {
+        let token: String
+        let environment: String
+    }
+
+    func registerApnsToken(_ device: Device, token: String) async throws {
+        #if DEBUG
+        let environment = "sandbox"
+        #else
+        let environment = "production"
+        #endif
+        _ = try await request(
+            "/api/devices/\(device.deviceId)/apns-token",
+            method: "POST",
+            body: ApnsToken(token: token, environment: environment),
+            device: device
+        )
+    }
+
     func pairingCode(_ device: Device) async throws -> PairingCode {
         let data = try await request(
             "/api/devices/\(device.deviceId)/pairing-code",

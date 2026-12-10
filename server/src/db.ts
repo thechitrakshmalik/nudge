@@ -52,6 +52,13 @@ db.exec(`
     created_at   INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS apns_tokens (
+    token        TEXT PRIMARY KEY,
+    device_id    TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    environment  TEXT NOT NULL DEFAULT 'sandbox',
+    created_at   INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS pairing_codes (
     code         TEXT PRIMARY KEY,
     device_id    TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -77,6 +84,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_questions_device_status
     ON questions(device_id, status);
   CREATE INDEX IF NOT EXISTS idx_subs_device ON push_subscriptions(device_id);
+  CREATE INDEX IF NOT EXISTS idx_apns_device ON apns_tokens(device_id);
 `);
 
 /* ------------------------------------------------------------------ *
