@@ -1,6 +1,6 @@
 {
-  "name": "Pager",
-  "short_name": "Pager",
+  "name": "Nudge",
+  "short_name": "Nudge",
   "description": "Get paged when your agent needs a decision.",
   "start_url": "/",
   "display": "standalone",

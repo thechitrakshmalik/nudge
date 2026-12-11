@@ -59,7 +59,7 @@ self.addEventListener("notificationclick", (event) => {
       .then(() => notifyClients())
       .catch(() =>
         self.registration.showNotification("Couldn't send answer", {
-          body: "Open Pager to answer.",
+          body: "Open Nudge to answer.",
           tag: `${id}-error`,
         }),
       ),

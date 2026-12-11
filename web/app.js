@@ -1,4 +1,4 @@
-/* Pager — phone client. Three screens: enable notifications, pair an agent,
+/* Nudge — phone client. Three screens: enable notifications, pair an agent,
    then the inbox. */
 
 const POLL_MS = 5000;
@@ -186,7 +186,7 @@ async function showPairing() {
 
   el("pairCode").textContent = code;
   el("pairCmd").querySelector("code").textContent =
-    `${pairCommand ?? "npx pager-mcp"} pair ${code} --server ${location.origin}`;
+    `${pairCommand ?? "npx agent-nudge"} pair ${code} --server ${location.origin}`;
 
   const mins = Math.max(1, Math.round((expiresAt - Date.now()) / 60000));
   el("codeExpiry").textContent = `Expires in ${mins} minutes.`;
