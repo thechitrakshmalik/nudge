@@ -18,6 +18,8 @@ final class AppModel {
     private(set) var answering: Set<String> = []
     private(set) var status: DeviceStatus?
     private(set) var busy = false
+    /// Serving fabricated data because no server could be reached.
+    private(set) var isDemo = false
     var joinError: String?
 
     private var device: Device?
@@ -79,7 +81,13 @@ final class AppModel {
 
     func start() async {
         guard let stored = DeviceStore.load() else {
-            screen = .welcome
+            // No device yet: offer the real setup, but reaching the server
+            // is still what decides whether that setup can work.
+            if await serverReachable() {
+                screen = .welcome
+            } else {
+                enterDemo()
+            }
             return
         }
         device = stored
@@ -106,8 +114,29 @@ final class AppModel {
             status = nil
             screen = .welcome
         } catch {
-            screen = .error(error.localizedDescription)
+            // A server you cannot reach is a dead end, and the app is worth
+            // looking at without one. Fall into demo rather than stranding
+            // the person on an error screen.
+            enterDemo()
         }
+    }
+
+    // MARK: - Demo
+
+    func enterDemo() {
+        isDemo = true
+        status = DemoData.status
+        questions = DemoData.questions
+        screen = .inbox
+        stopPolling()
+    }
+
+    func leaveDemo() async {
+        isDemo = false
+        questions = []
+        status = nil
+        screen = .loading
+        await start()
     }
 
     // MARK: - Joining or starting a team
@@ -143,6 +172,16 @@ final class AppModel {
     // MARK: - Profile
 
     func saveProfile(_ edit: ProfileEdit) async -> Bool {
+        if isDemo {
+            status = DeviceStatus(
+                deviceId: "demo-device", name: "Demo phone", paired: true,
+                team: DemoData.team,
+                user: UserInfo(id: "demo-maya", name: edit.name,
+                               timezone: edit.timezone, hoursStart: edit.hoursStart,
+                               hoursEnd: edit.hoursEnd, tags: edit.tags)
+            )
+            return true
+        }
         guard let device else { return false }
         busy = true
         defer { busy = false }
@@ -181,7 +220,19 @@ final class AppModel {
         startPolling(interval: inboxInterval, tick: refresh)
     }
 
+    /// A cheap probe so the app can tell "no server" from "not set up yet".
+    private func serverReachable() async -> Bool {
+        guard let url = URL(string: "\(ServerSettings.url)/api/health") else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 4
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse
+        else { return false }
+        return (200..<300).contains(http.statusCode)
+    }
+
     func refresh() async {
+        if isDemo { return }
         guard let device, case .inbox = screen else { return }
         if let latest = try? await PagerAPI.shared.questions(device) {
             questions = latest
@@ -194,6 +245,10 @@ final class AppModel {
     }
 
     func answer(_ question: Question, with value: String) async {
+        if isDemo {
+            withAnimationRemoval(question)
+            return
+        }
         guard let device else { return }
         answering.insert(question.id)
         defer { answering.remove(question.id) }
@@ -217,12 +272,23 @@ final class AppModel {
 
     // MARK: - Routing visibility and history
 
+    private func withAnimationRemoval(_ question: Question) {
+        questions.removeAll { $0.id == question.id }
+    }
+
     func routeStatus(for questionId: String) async throws -> RouteStatus {
+        if isDemo {
+            guard let question = DemoData.questions.first(where: { $0.id == questionId })
+                ?? questions.first
+            else { throw PagerError.notRegistered }
+            return DemoData.route(for: question)
+        }
         guard let device else { throw PagerError.notRegistered }
         return try await PagerAPI.shared.route(device, questionId: questionId)
     }
 
     func history(tag: String?, mine: Bool) async throws -> History {
+        if isDemo { return DemoData.history(tag: tag, mine: mine) }
         guard let device else { throw PagerError.notRegistered }
         return try await PagerAPI.shared.history(device, tag: tag, mine: mine)
     }

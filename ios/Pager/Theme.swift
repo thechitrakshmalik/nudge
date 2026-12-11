@@ -184,3 +184,56 @@ extension Color {
         )
     }
 }
+
+/// The app's own mark — the signal lamp, at interface scale.
+/// A bare accent square said nothing on an error screen; this at least
+/// says *this app*, and greys its arcs when there's no signal.
+struct SignalMark: View {
+    var size: CGFloat = 56
+    /// Arcs are muted when the app can't reach anything.
+    var active = true
+
+    var body: some View {
+        let lamp = size * 0.18
+        let stroke = size * 0.0625
+
+        ZStack {
+            ForEach(Array([0.3125, 0.5078].enumerated()), id: \.offset) { index, factor in
+                let radius = size * factor
+                ForEach([0.0, 180.0], id: \.self) { rotation in
+                    Arc(start: -45, end: 45)
+                        .stroke(
+                            (active ? Theme.ink : Theme.neutral400)
+                                .opacity(index == 0 ? 0.85 : 0.4),
+                            style: StrokeStyle(lineWidth: stroke, lineCap: .butt)
+                        )
+                        .frame(width: radius * 2, height: radius * 2)
+                        .rotationEffect(.degrees(rotation))
+                }
+            }
+
+            Circle()
+                .fill(active ? Theme.accent : Theme.neutral400)
+                .frame(width: lamp * 2, height: lamp * 2)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct Arc: Shape {
+    let start: Double
+    let end: Double
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addArc(
+            center: CGPoint(x: rect.midX, y: rect.midY),
+            radius: rect.width / 2,
+            startAngle: .degrees(start),
+            endAngle: .degrees(end),
+            clockwise: false
+        )
+        return path
+    }
+}

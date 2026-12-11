@@ -18,6 +18,7 @@ struct RootView: View {
             case .pairing(let code):
                 PairingView(code: code)
             case .inbox:
+                if model.isDemo { DemoBanner() }
                 InboxHeader(
                     user: model.user,
                     statusLine: statusLine,
@@ -109,6 +110,29 @@ private struct InboxHeader: View {
     }
 }
 
+/// Demo data is a convenience, not a lie: say so on every screen it backs.
+private struct DemoBanner: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.bg).frame(width: 8, height: 8)
+            Text("Demo data · no server connected")
+                .font(Font2.body(13, weight: .semibold))
+            Spacer(minLength: 8)
+            Button("Connect") { Task { await model.leaveDemo() } }
+                .font(Font2.body(13, weight: .semibold))
+                .foregroundStyle(Theme.bg)
+                .underline()
+        }
+        .foregroundStyle(Theme.bg)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(Theme.accent)
+    }
+}
+
 private struct LoadingView: View {
     var body: some View {
         VStack(spacing: 14) {
@@ -127,7 +151,7 @@ private struct ErrorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Rectangle().fill(Theme.accent).frame(width: 56, height: 56)
+            SignalMark(size: 56, active: false)
 
             Text("Can't reach the server.")
                 .font(Font2.heading(40))
