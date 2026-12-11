@@ -1,4 +1,4 @@
-# Deploying Pager
+# Deploying Nudge
 
 The server is a plain Node process with a SQLite file. It wants a host that
 runs a long-lived container with a disk. Railway fits; Cloudflare Workers
@@ -34,7 +34,7 @@ that matter:
 | `APNS_TEAM_ID` | 10 characters, from Membership |
 | `APNS_KEY_ID` | 10 characters, shown when you made the key |
 | `APNS_KEY` | the `.p8` contents, newlines written as `\n` |
-| `APNS_TOPIC` | `dev.pager.app` |
+| `APNS_TOPIC` | `dev.nudge.app` |
 | `APNS_ENV` | `sandbox` for Xcode builds, `production` for TestFlight and the App Store |
 
 Leave `PORT` alone — Railway sets it.
@@ -57,7 +57,7 @@ moving both to shared state first.
 - **iOS**: `ServerSettings.url` in `DeviceStore.swift` still defaults to
   `http://localhost:8787`. Change it to the deployed URL before you ship a
   build to anyone.
-- **Agents**: `npx pager-mcp pair <CODE> --server https://your-url`
+- **Agents**: `npx agent-nudge pair <CODE> --server https://your-url`
 - **Info.plist**: `NSAllowsLocalNetworking` exists only so the simulator can
   reach a Mac over plain HTTP. Production is HTTPS, so drop it from
   App Store builds.

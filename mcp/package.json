@@ -1,18 +1,18 @@
 {
-  "name": "pager-mcp",
+  "name": "agent-nudge",
   "version": "0.1.0",
-  "description": "Get paged on your phone when your AI agent needs a decision. Routes to the teammate who owns the area and is actually awake.",
+  "description": "Get nudged on your phone when your AI agent needs a decision. Routes to the teammate who owns the area and is actually awake.",
   "type": "module",
   "license": "MIT",
   "author": "Chitraksh Malik (https://github.com/thechitrakshmalik)",
-  "homepage": "https://github.com/thechitrakshmalik/pager#readme",
+  "homepage": "https://github.com/thechitrakshmalik/nudge#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/thechitrakshmalik/pager.git",
+    "url": "git+https://github.com/thechitrakshmalik/nudge.git",
     "directory": "mcp"
   },
   "bugs": {
-    "url": "https://github.com/thechitrakshmalik/pager/issues"
+    "url": "https://github.com/thechitrakshmalik/nudge/issues"
   },
   "keywords": [
     "mcp",
@@ -22,10 +22,12 @@
     "notifications",
     "push",
     "human-in-the-loop",
-    "on-call"
+    "on-call",
+    "nudge"
   ],
   "bin": {
-    "pager-mcp": "dist/cli.js"
+    "agent-nudge": "dist/cli.js",
+    "nudge": "dist/cli.js"
   },
   "main": "dist/server.js",
   "files": [

@@ -12,7 +12,7 @@ struct WelcomeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("PAGER")
+                Text("NUDGE")
                     .font(Font2.heading(22))
                     .tracking(-0.44)
                 Spacer()
@@ -36,7 +36,7 @@ struct WelcomeView: View {
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("Pager routes your agents' questions to whoever on the team can answer them, and records who did.")
+                Text("Nudge routes your agents' questions to whoever on the team can answer them, and records who did.")
                     .font(Font2.body(16))
                     .foregroundStyle(Theme.neutral800)
                     .fixedSize(horizontal: false, vertical: true)

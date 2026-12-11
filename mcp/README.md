@@ -1,33 +1,33 @@
-# pager-mcp
+# agent-nudge
 
 Get paged on your phone when your AI agent needs a decision — and on a team, page **whoever owns that area and is actually awake**.
 
-This is the agent-side half of [Pager](https://github.com/thechitrakshmalik/pager). It gives your agent two tools and talks to a Pager server.
+This is the agent-side half of [Pager](https://github.com/thechitrakshmalik/nudge). It gives your agent two tools and talks to a Pager server.
 
-> **You need a Pager server running.** This package is a client. There is no hosted service yet — you run the server yourself from the [main repo](https://github.com/thechitrakshmalik/pager). Installing this on its own will not do anything.
+> **You need a Pager server running.** This package is a client. There is no hosted service yet — you run the server yourself from the [main repo](https://github.com/thechitrakshmalik/nudge). Installing this on its own will not do anything.
 
 ## Setup
 
 Start the server, open it on your phone, create a team, and it shows a pairing code. Then:
 
 ```bash
-npx pager-mcp pair <CODE> --server https://your-pager-server
-claude mcp add pager -- npx -y pager-mcp
+npx agent-nudge pair <CODE> --server https://your-pager-server
+claude mcp add pager -- npx -y agent-nudge
 ```
 
 Or in an MCP config file:
 
 ```json
-{ "mcpServers": { "pager": { "command": "npx", "args": ["-y", "pager-mcp"] } } }
+{ "mcpServers": { "pager": { "command": "npx", "args": ["-y", "agent-nudge"] } } }
 ```
 
 ## Commands
 
 ```
-npx pager-mcp pair <CODE> [--server URL]   Pair with the phone app
-npx pager-mcp test                         Send a real page and wait for it
-npx pager-mcp status                       Show current pairing
-npx pager-mcp                              Run the MCP server (stdio)
+npx agent-nudge pair <CODE> [--server URL]   Pair with the phone app
+npx agent-nudge test                         Send a real page and wait for it
+npx agent-nudge status                       Show current pairing
+npx agent-nudge                              Run the MCP server (stdio)
 ```
 
 ## The tools your agent gets

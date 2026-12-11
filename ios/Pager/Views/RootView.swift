@@ -64,7 +64,7 @@ private struct InboxHeader: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("PAGER")
+                Text("NUDGE")
                     .font(Font2.heading(22))
                     .tracking(-0.44)
                     .foregroundStyle(Theme.ink)

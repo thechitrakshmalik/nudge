@@ -39,11 +39,11 @@ export class PagerClient {
 
     if (res.status === 401) {
       throw new Error(
-        "Pager rejected the token. Re-pair with `npx pager-mcp pair <CODE>`.",
+        "Nudge rejected the token. Re-pair with `npx agent-nudge pair <CODE>`.",
       );
     }
     if (!res.ok) {
-      throw new Error(`Pager server returned ${res.status} for ${path}`);
+      throw new Error(`Nudge server returned ${res.status} for ${path}`);
     }
     return res.json() as Promise<T>;
   }

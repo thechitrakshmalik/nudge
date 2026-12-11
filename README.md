@@ -1,4 +1,4 @@
-# Pager
+# Nudge
 
 **Your agent hits a decision it can't make. The right person's phone buzzes. They tap an answer. The agent carries on.**
 
@@ -55,8 +55,8 @@ npm run dev           # http://localhost:8787
 Open the server URL on a phone, tap **Create my team**, and it shows a pairing code. On the machine your agent runs on:
 
 ```bash
-npx pager-mcp pair <CODE> --server <your-server-url>
-claude mcp add pager -- npx -y pager-mcp
+npx agent-nudge pair <CODE> --server <your-server-url>
+claude mcp add pager -- npx -y agent-nudge
 ```
 
 Teammates join with the invite code from the profile screen. Each person sets their own timezone, working hours, and expertise tags — that's what routing runs on.
@@ -97,7 +97,7 @@ node mcp/scripts/e2e-mcp.js           # JSON-RPC handshake and tool calls
 This is a working prototype, not a product. Specifically:
 
 - **Push notifications don't work on the native app yet.** APNs needs a paid Apple Developer account. Until then the iOS app shows questions when you open it, rather than buzzing you. The web PWA does have working push.
-- **Not published.** `pager-mcp` isn't on npm and the app isn't on the App Store, so the commands above won't resolve yet. Run the CLI from `mcp/dist/cli.js` and build the app in Xcode.
+- **Not published.** `agent-nudge` isn't on npm and the app isn't on the App Store, so the commands above won't resolve yet. Run the CLI from `mcp/dist/cli.js` and build the app in Xcode.
 - **No hosting yet.** The server runs on your machine. See
   [docs/DEPLOY.md](docs/DEPLOY.md) for putting it on Railway — note the
   volume, without which the database is wiped on every deploy.

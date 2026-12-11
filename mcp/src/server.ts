@@ -17,7 +17,7 @@ export async function runServer(): Promise<void> {
   if (!config) {
     console.error(
       "[pager] Not paired. Open the Pager app on your phone and run:\n" +
-        "          npx pager-mcp pair <CODE>\n",
+        "          npx agent-nudge pair <CODE>\n",
     );
     process.exit(1);
   }

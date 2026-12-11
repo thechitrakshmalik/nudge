@@ -336,7 +336,7 @@ struct ProfileView: View {
                 }
                 .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
 
-                ShareLink(item: "Join me on Pager. Install the app and use invite code \(code)") {
+                ShareLink(item: "Join me on Nudge. Install the app and use invite code \(code)") {
                     Text("Share invite")
                         .font(Font2.body(16, weight: .semibold))
                         .foregroundStyle(Theme.bg)

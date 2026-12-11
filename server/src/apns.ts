@@ -14,7 +14,7 @@ const KEY_PATH = process.env.APNS_KEY_PATH ?? "";
 const KEY_INLINE = process.env.APNS_KEY ?? "";
 const KEY_ID = process.env.APNS_KEY_ID ?? "";
 const TEAM_ID = process.env.APNS_TEAM_ID ?? "";
-const TOPIC = process.env.APNS_TOPIC ?? "dev.pager.app";
+const TOPIC = process.env.APNS_TOPIC ?? "dev.nudge.app";
 /** "production" talks to App Store / TestFlight builds; "sandbox" to Xcode builds. */
 const ENV = process.env.APNS_ENV ?? "sandbox";
 

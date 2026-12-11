@@ -10,12 +10,12 @@ import { PagerClient } from "./client.js";
 import { runServer } from "./server.js";
 
 const HELP = `
-pager-mcp — get paged on your phone when your agent needs a decision.
+agent-nudge — get nudged on your phone when your agent needs a decision.
 
-  npx pager-mcp pair <CODE> [--server URL]   Pair with the phone app
-  npx pager-mcp test                         Send a real page and wait for it
-  npx pager-mcp status                       Show current pairing
-  npx pager-mcp                              Run the MCP server (stdio)
+  npx agent-nudge pair <CODE> [--server URL]   Pair with the phone app
+  npx agent-nudge test                         Send a real nudge and wait for it
+  npx agent-nudge status                       Show current pairing
+  npx agent-nudge                              Run the MCP server (stdio)
 
 Open the Pager app on your phone to get a pairing code.
 `.trim();
@@ -50,7 +50,7 @@ async function pair(args: string[]): Promise<void> {
     .replace(/[^A-Z0-9]/g, "");
 
   if (!code) {
-    console.error("Usage: npx pager-mcp pair <CODE> [--server URL]");
+    console.error("Usage: npx agent-nudge pair <CODE> [--server URL]");
     process.exit(1);
   }
 
@@ -87,11 +87,11 @@ async function pair(args: string[]): Promise<void> {
 
   console.log(`Paired. Credentials saved to ${CONFIG_PATH}`);
   console.log(`\nAdd Pager to your agent:\n`);
-  console.log(`  claude mcp add pager -- npx -y pager-mcp\n`);
+  console.log(`  claude mcp add pager -- npx -y agent-nudge\n`);
   console.log(`Or in an MCP config file:\n`);
   console.log(
     JSON.stringify(
-      { mcpServers: { pager: { command: "npx", args: ["-y", "pager-mcp"] } } },
+      { mcpServers: { pager: { command: "npx", args: ["-y", "agent-nudge"] } } },
       null,
       2,
     ),
@@ -101,7 +101,7 @@ async function pair(args: string[]): Promise<void> {
 async function test(): Promise<void> {
   const config = loadConfig();
   if (!config) {
-    console.error("Not paired. Run `npx pager-mcp pair <CODE>` first.");
+    console.error("Not paired. Run `npx agent-nudge pair <CODE>` first.");
     process.exit(1);
   }
 
@@ -111,10 +111,10 @@ async function test(): Promise<void> {
   console.log(`Paging ${config.server}…`);
 
   const result = await client.ask({
-    question: "Test page — did this reach your phone?",
+    question: "Test nudge — did this reach your phone?",
     options: ["Yes, it worked", "Nope"],
-    context: "Sent by `pager-mcp test`. Tap either option to finish the check.",
-    agent: "pager-mcp test",
+    context: "Sent by `agent-nudge test`. Tap either option to finish the check.",
+    agent: "agent-nudge test",
     timeoutSeconds: 300,
     onSent: ({ delivered }) => {
       if (delivered > 0) {
@@ -146,7 +146,7 @@ async function test(): Promise<void> {
 function status(): void {
   const config = loadConfig();
   if (!config) {
-    console.log("Not paired. Run `npx pager-mcp pair <CODE>`.");
+    console.log("Not paired. Run `npx agent-nudge pair <CODE>`.");
     return;
   }
   console.log(`Server:  ${config.server}`);

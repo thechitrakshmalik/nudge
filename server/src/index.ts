@@ -332,7 +332,7 @@ app.post("/api/devices/:id/pairing-code", (c) => {
   return c.json({
     code,
     expiresAt,
-    pairCommand: process.env.PAGER_PAIR_CMD ?? "npx pager-mcp",
+    pairCommand: process.env.PAGER_PAIR_CMD ?? "npx agent-nudge",
   });
 });
 
