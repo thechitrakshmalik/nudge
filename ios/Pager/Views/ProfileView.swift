@@ -9,6 +9,7 @@ struct ProfileView: View {
     @State private var edit: ProfileEdit
     @State private var newTag = ""
     @State private var copied = false
+    @FocusState private var nameFocused: Bool
 
     private let suggested = ["security", "infra", "db", "backend", "frontend",
                              "billing", "design", "legal", "data", "mobile"]
@@ -18,6 +19,13 @@ struct ProfileView: View {
     }
 
     var body: some View {
+        NavigationStack {
+            content
+        }
+        .preferredColorScheme(.light)
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Profile").font(Font2.heading(22)).tracking(-0.44)
@@ -47,36 +55,52 @@ struct ProfileView: View {
     // MARK: Identity
 
     private var identity: some View {
-        HStack(spacing: 0) {
-            field("Name") {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Name").sectionLabel()
+                // Boxed, so it reads as something you can type in. Plain text
+                // on a line looked like a label and nobody tried tapping it.
                 TextField("Your name", text: $edit.name)
                     .font(Font2.body(16, weight: .semibold))
                     .textInputAutocapitalization(.words)
+                    .focused($nameFocused)
+                    .submitLabel(.done)
+                    .padding(.horizontal, 14)
+                    .frame(height: 48)
+                    .overlay {
+                        Rectangle().stroke(
+                            nameFocused ? Theme.accent : Theme.ink,
+                            lineWidth: Theme.rule
+                        )
+                    }
             }
-            Rectangle().fill(Theme.divider).frame(width: 1)
-            field("Timezone") {
-                Text(zoneLabel)
-                    .font(Font2.body(16, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Timezone").sectionLabel()
+                NavigationLink {
+                    TimeZonePicker(selection: $edit.timezone)
+                } label: {
+                    HStack {
+                        Text(zoneLabel)
+                            .font(Font2.body(16, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                        Spacer()
+                        Text("Change")
+                            .font(Font2.body(14, weight: .semibold))
+                            .foregroundStyle(Theme.accentDeep)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 48)
+                    .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 24)
+        .padding(.vertical, 16)
         .overlay(alignment: .bottom) {
             InkRule(weight: Theme.hairline, color: Theme.divider)
         }
-    }
-
-    private func field<Content: View>(
-        _ label: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).sectionLabel()
-            content()
-        }
-        .padding(.vertical, 16)
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var zoneLabel: String {
@@ -177,18 +201,48 @@ struct ProfileView: View {
         return [(start, 24), (0, end)]
     }
 
+    /// One box holding the value and both directions, divided by rules —
+    /// a plus on its own could only ever wrap the whole way round.
     private func stepper(_ label: String, hour: Binding<Int>) -> some View {
-        Button {
-            hour.wrappedValue = (hour.wrappedValue + 1) % 24
-        } label: {
-            HStack {
-                Text("\(label) \(pad(hour.wrappedValue)):00")
-                Spacer()
-                Text("+")
+        HStack(spacing: 0) {
+            Text("\(label) \(pad(hour.wrappedValue)):00")
+                .font(Font2.body(15, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .padding(.leading, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Rectangle().fill(Theme.ink).frame(width: 1.5)
+
+            Button {
+                hour.wrappedValue = (hour.wrappedValue + 23) % 24
+            } label: {
+                Text("−")
+                    .font(Font2.body(18, weight: .semibold))
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(SecondaryBlock(height: 44, bordered: false))
+            .frame(width: 46)
+            .accessibilityLabel("Decrease \(label.lowercased()) hour")
+
+            Rectangle().fill(Theme.ink).frame(width: 1.5)
+
+            Button {
+                hour.wrappedValue = (hour.wrappedValue + 1) % 24
+            } label: {
+                Text("+")
+                    .font(Font2.body(18, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SecondaryBlock(height: 44, bordered: false))
+            .frame(width: 46)
+            .accessibilityLabel("Increase \(label.lowercased()) hour")
         }
-        .buttonStyle(SecondaryBlock(height: 44))
-        .accessibilityLabel("\(label) hour, \(hour.wrappedValue). Tap to advance.")
+        .frame(height: 44)
+        .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
+        .accessibilityElement(children: .contain)
+        .accessibilityValue("\(hour.wrappedValue) hundred hours")
     }
 
     private var awakeNow: Bool {
@@ -283,16 +337,11 @@ struct ProfileView: View {
                 .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
 
                 ShareLink(item: "Join me on Pager. Install the app and use invite code \(code)") {
-                    HStack {
-                        Text("Share invite")
-                        Spacer()
-                        Text("↗")
-                    }
-                    .font(Font2.body(16, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .padding(.horizontal, 16)
-                    .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
+                    Text("Share invite")
+                        .font(Font2.body(16, weight: .semibold))
+                        .foregroundStyle(Theme.bg)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Theme.accent)
                 }
             }
             .padding(.horizontal, 24)
@@ -334,4 +383,62 @@ private struct FlowTags: View {
             }
         }
     }
+}
+
+/// Searchable timezone list. Every zone iOS knows, filtered as you type.
+private struct TimeZonePicker: View {
+    @Binding var selection: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var identifiers: [String] {
+        let all = TimeZone.knownTimeZoneIdentifiers.sorted()
+        guard !query.isEmpty else { return all }
+        return all.filter { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(identifiers, id: \.self) { identifier in
+                    Button {
+                        selection = identifier
+                        dismiss()
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(shortZone(identifier))
+                                    .font(Font2.body(16, weight: .semibold))
+                                    .foregroundStyle(Theme.ink)
+                                Text(identifier)
+                                    .font(Font2.mono(12))
+                                    .foregroundStyle(Theme.neutral700)
+                            }
+                            Spacer()
+                            if identifier == selection {
+                                Rectangle().fill(Theme.accent).frame(width: 12, height: 12)
+                            }
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .top) {
+                            InkRule(weight: Theme.hairline, color: Theme.divider)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .background(Theme.bg)
+        .searchable(text: $query, prompt: "Search time zones")
+        .navigationTitle("Timezone")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private func shortZone(_ identifier: String) -> String {
+    identifier.split(separator: "/").last
+        .map { $0.replacingOccurrences(of: "_", with: " ") } ?? identifier
 }

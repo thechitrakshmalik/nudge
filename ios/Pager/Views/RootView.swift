@@ -82,24 +82,33 @@ private struct InboxHeader: View {
 
             Spacer(minLength: 8)
 
-            Button(action: onHistory) {
-                Text("History")
-            }
-            .buttonStyle(GhostButton(size: 14))
+            // Both actions get the same treatment and height. Bare text
+            // beside a bordered box read as two unrelated things.
+            HStack(spacing: 8) {
+                Button(action: onHistory) {
+                    Text("History")
+                        .font(Font2.body(14, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 12)
+                        .frame(height: 40)
+                        .overlay { Rectangle().stroke(Theme.ink, lineWidth: 1.5) }
+                }
+                .buttonStyle(.plain)
 
-            Button(action: onProfile) {
-                Text(initials)
-                    .font(Font2.body(15, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: 44, height: 44)
-                    .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
+                Button(action: onProfile) {
+                    Text(initials)
+                        .font(Font2.body(14, weight: .semibold))
+                        .foregroundStyle(Theme.bg)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.ink)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Your profile")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Your profile")
         }
         .padding(.horizontal, 24)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
+        .padding(.top, 14)
+        .padding(.bottom, 14)
         .ruleBelow()
     }
 
