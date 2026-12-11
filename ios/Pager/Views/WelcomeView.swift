@@ -10,6 +10,25 @@ struct WelcomeView: View {
     private enum Field { case name, invite }
 
     var body: some View {
+        // Scrolls rather than compresses: the fields sit low on the screen, so
+        // when the keyboard takes half the height the fixed-height rows no
+        // longer fit and the wordmark was being pushed under the status bar.
+        GeometryReader { proxy in
+            ScrollView {
+                content
+                    .padding(.horizontal, 24)
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: proxy.size.height,
+                        alignment: .topLeading
+                    )
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text("NUDGE")
@@ -109,7 +128,5 @@ struct WelcomeView: View {
             }
             .padding(.bottom, 32)
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

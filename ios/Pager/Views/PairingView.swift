@@ -27,9 +27,10 @@ struct PairingView: View {
                         Text(String(character))
                             .font(Font2.mono(34, weight: .bold))
                             .foregroundStyle(Theme.ink)
-                            .frame(maxWidth: .infinity, minHeight: 72)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
+                .frame(height: 72)
                 .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
@@ -87,6 +88,6 @@ struct PairingView: View {
     }
 
     private var command: String {
-        "\(code.pairCommand ?? "npx pager-mcp") pair \(code.code)"
+        "\(code.pairCommand ?? "npx agent-nudge") pair \(code.code)"
     }
 }
