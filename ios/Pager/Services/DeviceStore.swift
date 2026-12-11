@@ -5,7 +5,7 @@ import Security
 /// standing between someone and this user's questions, so UserDefaults
 /// (plain-text, backed up, readable from a file dump) isn't good enough.
 enum DeviceStore {
-    private static let service = "dev.nudge.app"
+    private static let service = "com.chitrakshmalik.nudge"
     private static let account = "device"
 
     static func load() -> Device? {

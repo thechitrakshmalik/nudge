@@ -34,7 +34,7 @@ that matter:
 | `APNS_TEAM_ID` | 10 characters, from Membership |
 | `APNS_KEY_ID` | 10 characters, shown when you made the key |
 | `APNS_KEY` | the `.p8` contents, newlines written as `\n` |
-| `APNS_TOPIC` | `dev.nudge.app` |
+| `APNS_TOPIC` | `com.chitrakshmalik.nudge` |
 | `APNS_ENV` | `sandbox` for Xcode builds, `production` for TestFlight and the App Store |
 
 Leave `PORT` alone — Railway sets it.
