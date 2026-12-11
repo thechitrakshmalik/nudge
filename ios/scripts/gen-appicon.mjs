@@ -1,6 +1,11 @@
 #!/usr/bin/env node
-/* Generates the 1024pt App Store icon with no image dependencies.
-   Rendered at 4x and box-downsampled, which is what keeps the curves smooth. */
+/* App icon — "07 Signal lamp" from the design system, ink colourway.
+   A red lamp with two pairs of opposing arcs, drawn flat with butt ends.
+
+   The artwork is pure geometry: both ring pairs are concentric with the
+   lamp (r=160 and r=260 about 512,512), each a 90° arc on the left and
+   right, stroked 64 wide. That makes an exact rasteriser simpler and
+   sharper than tracing SVG paths. Rendered at 4x and downsampled. */
 import { deflateSync } from "node:zlib";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -11,51 +16,53 @@ const SIZE = 1024;
 const SS = 4;
 const N = SIZE * SS;
 
-const INK_TOP = [0x10, 0x13, 0x18];
-const INK_BOT = [0x05, 0x06, 0x09];
-const AMBER = [0xff, 0xb0, 0x20];
-const AMBER_HOT = [0xff, 0xd8, 0x7a];
+// cw-ink
+const BG = [0x20, 0x1e, 0x1d];
+const FG = [0xf3, 0xf2, 0xf2];
+const AC = [0xec, 0x30, 0x13];
 
+const C = 512;          // centre, in design units
+const LAMP = 92;
+const STROKE = 64;
+const RINGS = [
+  { r: 160, alpha: 0.85 },
+  { r: 260, alpha: 0.40 },
+];
+
+const unit = N / 1024;  // design units -> supersampled pixels
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const cover = (d, edge, soft) => clamp01((edge - d) / soft);
+/** Soft coverage across roughly one supersampled pixel. */
+const edge = (d, limit) => clamp01((limit - d) / (SS * 0.75));
 
-// The arcs all sit above the lamp, so centring the lamp leaves the group
-// riding high with dead space beneath. Drop it so lamp+arcs balance.
-const cx = N / 2, cy = N * 0.615;
-const core = N * 0.105;
-const glow = N * 0.30;
-const arcs = [0.195, 0.285, 0.375].map((r) => N * r);
-const arcW = N * 0.026;
+/** Each ring is drawn only on the left and right quadrants. */
+function inArcSpan(degrees) {
+  const a = Math.abs(degrees);
+  return a <= 45 || a >= 135;
+}
 
 const buf = Buffer.alloc(N * (1 + N * 3));
 let p = 0;
 
 for (let y = 0; y < N; y++) {
-  buf[p++] = 0;
+  buf[p++] = 0; // PNG filter: none
   for (let x = 0; x < N; x++) {
-    const dx = x - cx, dy = y - cy;
+    const dx = x + 0.5 - C * unit;
+    const dy = y + 0.5 - C * unit;
     const d = Math.hypot(dx, dy);
 
-    let c = mix(INK_TOP, INK_BOT, y / N);
+    let c = BG;
 
-    const halo = Math.pow(clamp01(1 - d / glow), 2.2) * 0.55;
-    c = mix(c, AMBER, halo);
-
-    const angle = Math.atan2(-dy, dx);
-    if (angle > 0.42 && angle < Math.PI - 0.42) {
-      for (let i = 0; i < arcs.length; i++) {
-        const band = cover(Math.abs(d - arcs[i]), arcW / 2, SS * 1.2);
-        if (band > 0) {
-          const fade = 0.85 - i * 0.22;
-          const ends = Math.pow(Math.sin(angle), 0.6);
-          c = mix(c, AMBER, band * fade * ends);
-        }
-      }
+    for (const ring of RINGS) {
+      const band = edge(Math.abs(d - ring.r * unit), (STROKE / 2) * unit);
+      if (band <= 0) continue;
+      const degrees = (Math.atan2(dy, dx) * 180) / Math.PI;
+      if (!inArcSpan(degrees)) continue;
+      c = mix(c, FG, band * ring.alpha);
     }
 
-    const lamp = cover(d, core, SS * 1.2);
-    if (lamp > 0) c = mix(c, mix(AMBER_HOT, AMBER, clamp01(d / core)), lamp);
+    const lamp = edge(d, LAMP * unit);
+    if (lamp > 0) c = mix(c, AC, lamp);
 
     buf[p++] = Math.round(c[0]);
     buf[p++] = Math.round(c[1]);
@@ -63,6 +70,7 @@ for (let y = 0; y < N; y++) {
   }
 }
 
+/* Box-downsample to final size. */
 const final = Buffer.alloc(SIZE * (1 + SIZE * 3));
 let q = 0;
 for (let y = 0; y < SIZE; y++) {
