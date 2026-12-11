@@ -79,7 +79,7 @@ export class PagerClient {
 
     if (delivered === 0) {
       console.error(
-        "[pager] no phone is subscribed — the question is only in the app inbox.",
+        "[nudge] no phone is subscribed — the question is only in the app inbox.",
       );
     }
 
@@ -90,7 +90,7 @@ export class PagerClient {
         `/api/questions/${id}/wait`,
       ).catch((err) => {
         // Network blips shouldn't kill a 15-minute wait.
-        console.error(`[pager] poll failed, retrying: ${(err as Error).message}`);
+        console.error(`[nudge] poll failed, retrying: ${(err as Error).message}`);
         return null;
       });
 

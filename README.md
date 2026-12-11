@@ -46,20 +46,35 @@ $ curl -XPOST $PAGER/api/questions -d '{"question":"Rotate the leaked key?","tag
 
 ## Running it
 
+There is a hosted server, so you do not need to run anything:
+
+```
+https://nudge-production-80eca261.up.railway.app
+```
+
+Open it on a phone, tap **Create my team**, and it shows a pairing code. On the machine your agent runs on:
+
+```bash
+npx agent-nudge pair <CODE>
+claude mcp add nudge -- npx -y agent-nudge
+```
+
+Teammates join with the invite code from the profile screen. Each person sets their own timezone, working hours, and expertise tags — that's what routing runs on.
+
+### Self-hosting
+
+The hosted server is a convenience, not a guarantee — it is a single small
+instance with no uptime promise, and every question your agents ask passes
+through it. Run your own if that matters to you:
+
 ```bash
 npm install
 npm run keys          # one-time: generates web-push VAPID keys into .env
 npm run dev           # http://localhost:8787
 ```
 
-Open the server URL on a phone, tap **Create my team**, and it shows a pairing code. On the machine your agent runs on:
-
-```bash
-npx agent-nudge pair <CODE> --server <your-server-url>
-claude mcp add pager -- npx -y agent-nudge
-```
-
-Teammates join with the invite code from the profile screen. Each person sets their own timezone, working hours, and expertise tags — that's what routing runs on.
+Then point both sides at it: `npx agent-nudge pair <CODE> --server <your-url>`,
+and set the server URL in the app. See [docs/DEPLOY.md](docs/DEPLOY.md).
 
 > **Phones can't reach `localhost`.** Service workers and the Push API need HTTPS, so use a tunnel: `cloudflared tunnel --url http://localhost:8787`. Your Mac's LAN IP over plain HTTP won't work — the service worker won't even register.
 
@@ -77,7 +92,7 @@ Teammates join with the invite code from the profile screen. Each person sets th
 | `PAGER_DB` | SQLite file | `server/data/pager.db` |
 | `VAPID_*` | Web push keys, written by `npm run keys` | — |
 | `PAGER_MIN_STEP_MS` | Floor on how long one person holds a question | `45000` |
-| `PAGER_SERVER` | Server URL the MCP client talks to | `http://localhost:8787` |
+| `NUDGE_SERVER` | Server URL the MCP client talks to (`PAGER_SERVER` still honoured) | the hosted server |
 | `PAGER_TOKEN` | Skips pairing (CI, containers) | — |
 | `PAGER_AGENT` | Label shown on the phone | current directory name |
 

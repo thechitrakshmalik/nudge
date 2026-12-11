@@ -50,7 +50,7 @@ Returns the human's answer as tool output. On timeout it returns an error tellin
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `PAGER_SERVER` | Server URL | `http://localhost:8787` |
+| `NUDGE_SERVER` | Server URL (`PAGER_SERVER` still honoured) | the hosted server |
 | `PAGER_TOKEN` | Skips pairing (CI, containers) | — |
 | `PAGER_AGENT` | Label shown on the phone | current directory name |
 | `PAGER_CONFIG` | Where pairing credentials live | `~/.pager/config.json` |

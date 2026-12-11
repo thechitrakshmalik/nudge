@@ -8,7 +8,7 @@ import { loadConfig } from "./config.js";
 
 /** Label shown on the phone so the user knows which agent is asking. */
 function agentLabel(): string {
-  return process.env.PAGER_AGENT ?? basename(process.cwd()) ?? "agent";
+  return process.env.NUDGE_AGENT ?? process.env.PAGER_AGENT ?? basename(process.cwd()) ?? "agent";
 }
 
 export async function runServer(): Promise<void> {
@@ -16,7 +16,7 @@ export async function runServer(): Promise<void> {
 
   if (!config) {
     console.error(
-      "[pager] Not paired. Open the Pager app on your phone and run:\n" +
+      "[nudge] Not paired. Open the Nudge app on your phone and run:\n" +
         "          npx agent-nudge pair <CODE>\n",
     );
     process.exit(1);
@@ -149,5 +149,5 @@ export async function runServer(): Promise<void> {
   );
 
   await server.connect(new StdioServerTransport());
-  console.error(`[pager] ready — paging ${config.server} as "${agentLabel()}"`);
+  console.error(`[nudge] ready — paging ${config.server} as "${agentLabel()}"`);
 }

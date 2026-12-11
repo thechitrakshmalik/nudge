@@ -55,11 +55,12 @@ enum DeviceStore {
     }
 }
 
-/// The server the app talks to. Defaults to the Mac's localhost, which the
-/// simulator can reach directly — no tunnel needed during development.
+/// The server the app talks to. Defaults to the hosted deployment so a fresh
+/// install works with no setup; point it at localhost for local development.
 enum ServerSettings {
-    private static let key = "pager.serverURL"
-    static let fallback = "http://localhost:8787"
+    private static let key = "nudge.serverURL"
+    /// The hosted server. Override in Settings to point at a local dev server.
+    static let fallback = "https://nudge-production-80eca261.up.railway.app"
 
     static var url: String {
         get { UserDefaults.standard.string(forKey: key) ?? fallback }

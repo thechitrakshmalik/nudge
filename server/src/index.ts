@@ -682,5 +682,5 @@ setInterval(() => {
 }, 15_000).unref();
 
 serve({ fetch: app.fetch, port: PORT }, (info) => {
-  console.log(`[pager] listening on http://localhost:${info.port}`);
+  console.log(`[nudge] listening on port ${info.port}`);
 });

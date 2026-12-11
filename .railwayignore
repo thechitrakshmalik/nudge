@@ -1,0 +1,6 @@
+# Never ship local secrets or local-only state to the build context.
+.env
+data/
+ios/
+docs/
+*.p8

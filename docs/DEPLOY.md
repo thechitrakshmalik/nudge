@@ -55,7 +55,7 @@ moving both to shared state first.
 ### 5. Point the clients at it
 
 - **iOS**: `ServerSettings.url` in `DeviceStore.swift` still defaults to
-  `http://localhost:8787`. Change it to the deployed URL before you ship a
+  the hosted server. Change it to your own deployed URL before you ship a
   build to anyone.
 - **Agents**: `npx agent-nudge pair <CODE> --server https://your-url`
 - **Info.plist**: `NSAllowsLocalNetworking` exists only so the simulator can
