@@ -10,6 +10,10 @@ struct PairingView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Pair an agent").font(Font2.heading(22)).tracking(-0.44)
                 Spacer()
+                Button("Done") { Task { await model.showInbox() } }
+                    .font(Font2.body(15, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityLabel("Back to inbox")
             }
             .padding(.top, 24)
             .padding(.bottom, 16)

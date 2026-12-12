@@ -6,5 +6,12 @@
 	     to production automatically at export. -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<!-- Declares the app's own default group explicitly so the notification
+	     content extension can read the same Keychain items. Same group as
+	     before, so nothing already stored becomes unreadable. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.chitrakshmalik.nudge</string>
+	</array>
 </dict>
 </plist>

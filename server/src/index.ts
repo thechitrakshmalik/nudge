@@ -141,7 +141,7 @@ app.post("/api/devices", async (c) => {
     .catch(() => ({}) as { name?: string; inviteCode?: string; timezone?: string });
 
   const now = Date.now();
-  const deviceName = (body.name ?? "My phone").slice(0, 60);
+  const deviceName = (body.name ?? "My phone").trim().slice(0, 60) || "My phone";
   const timezone = (body.timezone ?? "UTC").slice(0, 60);
   const invite = body.inviteCode?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
 
@@ -235,7 +235,7 @@ app.patch("/api/devices/:id/profile", async (c) => {
     `UPDATE users SET name = ?, timezone = ?, hours_start = ?, hours_end = ?
      WHERE id = ?`,
   ).run(
-    (body.name ?? session.user.name).slice(0, 60),
+    (body.name ?? session.user.name).trim().slice(0, 60) || session.user.name,
     (body.timezone ?? session.user.timezone).slice(0, 60),
     hour(body.hoursStart, session.user.hours_start),
     hour(body.hoursEnd, session.user.hours_end),

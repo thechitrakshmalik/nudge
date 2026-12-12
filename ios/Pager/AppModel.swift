@@ -100,11 +100,12 @@ final class AppModel {
             let latest = try await PagerAPI.shared.status(device)
             status = latest
             await flushPendingToken()
-            if latest.paired {
-                await showInbox()
-            } else {
-                try await showPairing()
-            }
+            // Always land in the inbox. Pairing used to be a gate here, which
+            // trapped anyone who hadn't paired yet — including out of reach of
+            // the invite code — and meant a paired team could never show a
+            // second code for another machine. It is reachable from the inbox
+            // now instead.
+            await showInbox()
         } catch PagerError.staleCredentials {
             // The server doesn't know this phone any more — a reset, a wipe,
             // or a different server. Start over rather than dead-ending on an

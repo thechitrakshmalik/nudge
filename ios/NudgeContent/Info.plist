@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<!-- Must match the categories dispatch.ts sends. PAGER_1 / PAGER_2
+			     are by option count; PAGER_QUESTION is the no-options case. -->
+			<key>UNNotificationExtensionCategory</key>
+			<array>
+				<string>PAGER_QUESTION</string>
+				<string>PAGER_1</string>
+				<string>PAGER_2</string>
+			</array>
+			<!-- We draw the question ourselves, so hide the default banner body. -->
+			<key>UNNotificationExtensionDefaultContentHidden</key>
+			<true/>
+			<key>UNNotificationExtensionInitialContentSizeRatio</key>
+			<real>0.55</real>
+			<!-- Without this the buttons are inert. -->
+			<key>UNNotificationExtensionUserInteractionEnabled</key>
+			<true/>
+		</dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.usernotifications.content-extension</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>$(PRODUCT_MODULE_NAME).NotificationViewController</string>
+	</dict>
+</dict>
+</plist>
