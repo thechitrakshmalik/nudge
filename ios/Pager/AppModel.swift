@@ -42,8 +42,8 @@ final class AppModel {
         PushService.shared.onReply = { [weak self] questionId, answer in
             await self?.answerById(questionId, with: answer)
         }
-        PushService.shared.onOpenQuestion = { _ in
-            Task { [weak self] in await self?.refresh() }
+        PushService.shared.onOpenQuestion = { [weak self] _ in
+            Task { await self?.refresh() }
         }
         PushService.shared.start()
     }
