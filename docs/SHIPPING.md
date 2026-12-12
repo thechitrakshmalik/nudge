@@ -1,0 +1,157 @@
+# Shipping Nudge
+
+What is done, what is left, and the things that will bite you if you skip
+them. Written 13 December 2026.
+
+## The two that would have hurt
+
+**The black screen was the launch screen.** The project generated an empty
+`UILaunchScreen`, which resolves to `systemBackground` — black on a phone in
+dark mode — while every screen the app draws is paper. So a cold start showed
+a black rectangle until the first frame arrived, and held it for as long as
+the launch took. `UIUserInterfaceStyle = Light` and a named launch colour fix
+it. The same key was also an App Store rejection waiting to happen
+(ITMS-90778).
+
+**APNs would have broken on the first TestFlight build.** A device token only
+works against the environment that issued it, and the two are
+indistinguishable by inspection. The server picked one host from a single
+`APNS_ENV` variable. Shipping would have sent production tokens to the sandbox
+host, received `BadDeviceToken`, and — because that is exactly how Apple
+reports a token that is dead — deleted them. Every phone that installed from
+TestFlight would have silently unsubscribed itself, and flipping the variable
+the other way would have done the same to every development build.
+
+The environment now travels with the token: the app reports which kind it
+registered, the `apns_tokens` row stores it, and each send picks its own Apple
+host. Both work against one deployment. **There is no longer an `APNS_ENV`
+variable** — the one in Railway is now ignored and can be deleted.
+
+## Done
+
+| | |
+|---|---|
+| Launch screen | paper, in both appearances, never black |
+| App icon | paper colourway, matching the app it opens |
+| Accent colour | was amber from two rebrands ago; now the brand red |
+| APNs | per-token environment, dev and TestFlight at once |
+| Zero-option questions | were arriving with no buttons and no reply field |
+| Notification permission | asked after you have a team, not on the welcome screen |
+| Notifications declined | now says so in the inbox, with a route to Settings |
+| Network failure | shows the error screen instead of inventing demo questions |
+| Lock-screen reply on cold launch | no longer dropped before credentials load |
+| Invite / pairing codes | redrawn until unused |
+| Unknown `/api` paths | 404 JSON instead of the web app's HTML |
+| Privacy manifest | `PrivacyInfo.xcprivacy`, required for submission |
+| Version | 1.0, read from the bundle |
+| Minimum iOS | 26 → 17 |
+
+### The minimum-iOS change, specifically
+
+This was 26.0, which means only phones updated in the last few months could
+install it. It builds clean at 17.0 — nothing in the codebase needs anything
+newer than `@Observable`, which is the real floor. That takes it from a
+handful of phones to roughly every iPhone since the XS.
+
+**It is compile-verified, not run-verified.** Only the iOS 26.5 simulator
+runtime is installed on this Mac, so nothing below 26 has actually been
+rendered. The risk is cosmetic — the app draws its own everything and uses
+almost no system chrome — but before submitting, install an older runtime
+(Xcode → Settings → Components) and look at it on iOS 17 or 18.
+
+To revert: set `IPHONEOS_DEPLOYMENT_TARGET` back to `26.0` in both targets.
+
+## Left to do
+
+### 1. Deploy the server — nothing else works until this lands
+
+The server fixes are committed and pushed but **not deployed**. Production is
+still running the old build, which is fine today (every token out there is a
+sandbox token) and broken the moment you ship.
+
+```bash
+cd /Users/chitrakshmalik/Claude/pager && railway up --detach
+```
+
+Then confirm, and delete the now-ignored variable:
+
+```bash
+curl -s https://nudge-production-80eca261.up.railway.app/api/health
+```
+
+### 2. Verify the notification content extension on your phone
+
+It has been built, embedded and signed, and the code has been fixed twice
+since — but it has never actually been seen on a lock screen. This is the one
+thing no simulator can prove: content extensions need a real APNs push.
+
+The check: install, send a two-option question, lock the phone, and confirm
+the notification expands to show the real option titles rather than a plain
+banner.
+
+### 3. Make the archive from Xcode, not the command line
+
+`xcodebuild archive` hangs. Codesigning the device build blocks on a
+login-keychain authorization dialog, which no headless build can clear — it
+sat for thirteen minutes on the same `codesign` process with no output before
+it was killed. Open Xcode, Product → Archive, and click **Always Allow** when
+the keychain asks, so it stops asking.
+
+### 4. Screenshots
+
+App Store Connect wants 6.9" (1320×2868), which means the iPhone 17 Pro Max
+simulator. That device has not been granted to this session, so the
+screenshots have to be taken by hand or the device allowed in Desktop's
+simulator panel first. The 6.3" iPhone 17 Pro screens all render correctly and
+are a good guide to which five to use: a question card with two options,
+"Who's been asked", the empty inbox, History, and Profile.
+
+### 5. Publish the npm package
+
+`mcp/` has branding fixes (`claude mcp add nudge`, the MCP server reports
+itself as `nudge`, the setup advice no longer describes the old web app).
+Version is still `0.1.0`; bump and publish when you are ready.
+
+### 6. App Store Connect
+
+- Screenshots at 6.9" (1320×2868)
+- Description, keywords, support URL
+- Privacy labels — these must match `PrivacyInfo.xcprivacy`: name, device
+  identifier, and the questions and answers, all linked to the user, none
+  used for tracking
+- The bundle ID is `com.chitrakshmalik.nudge` and cannot be changed after the
+  first submission
+
+## Known, not fixed
+
+- **The root URL serves the old web app.** `https://nudge-production-…` shows
+  the pre-native PWA, in the dark/amber design from before the rebrand, with
+  its own IndexedDB credentials. It works, but it is the first thing anyone
+  who finds the domain sees. Either make it a landing page or stop serving it.
+- **The web PWA icons are still the old mark** (`web/icon-*.png`, dark tile,
+  amber light). `server/scripts/gen-icons.js` draws a different shape from the
+  current signal lamp entirely.
+- **The pairing code does not refresh when it expires.** After ten minutes the
+  screen still shows a dead code; you have to leave and come back.
+- **"Expires in 29:48" on the routing screen is frozen** — it is computed once
+  when the sheet opens rather than ticking.
+- **Scrolled content passes under the status bar** on the welcome screen, so
+  the accent square can sit behind the clock if you push the scroll far enough
+  with the keyboard up.
+- **No rate limit on `POST /api/devices`.** Anyone can create unlimited teams.
+  Fine today, not fine at the scale you are aiming for.
+
+## Testing against a real team
+
+`server/scripts/seed-demo-team.js` builds a team of three in three timezones
+with different expertise, pairs an agent, and prints the invite code and
+token:
+
+```bash
+PAGER_SERVER=http://localhost:8799 node server/scripts/seed-demo-team.js --ask
+```
+
+Join from the app with the invite code it prints. Give yourself a tag nobody
+else has — `legal` is free — and questions with that tag will route to you
+first even when you are outside your working hours, which is the quickest way
+to get a card on screen.
