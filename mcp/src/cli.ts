@@ -17,7 +17,7 @@ agent-nudge — get nudged on your phone when your agent needs a decision.
   npx agent-nudge status                       Show current pairing
   npx agent-nudge                              Run the MCP server (stdio)
 
-Open the Pager app on your phone to get a pairing code.
+Open the Nudge app on your phone to get a pairing code.
 `.trim();
 
 async function main(): Promise<void> {
@@ -86,12 +86,12 @@ async function pair(args: string[]): Promise<void> {
   saveConfig({ server, token, deviceId });
 
   console.log(`Paired. Credentials saved to ${CONFIG_PATH}`);
-  console.log(`\nAdd Pager to your agent:\n`);
-  console.log(`  claude mcp add pager -- npx -y agent-nudge\n`);
+  console.log(`\nAdd Nudge to your agent:\n`);
+  console.log(`  claude mcp add nudge -- npx -y agent-nudge\n`);
   console.log(`Or in an MCP config file:\n`);
   console.log(
     JSON.stringify(
-      { mcpServers: { pager: { command: "npx", args: ["-y", "agent-nudge"] } } },
+      { mcpServers: { nudge: { command: "npx", args: ["-y", "agent-nudge"] } } },
       null,
       2,
     ),
@@ -122,10 +122,10 @@ async function test(): Promise<void> {
         return;
       }
       console.log(
-        "\nNo phone is subscribed to push, so nothing buzzed. Check:\n" +
-          "  • Is the Pager app open on your phone?\n" +
-          "  • On iOS, did you Add to Home Screen and open it from that icon?\n" +
-          "  • Did you tap Enable notifications?\n\n" +
+        "\nNo phone is registered for push, so nothing buzzed. Check:\n" +
+          "  • Is the Nudge app installed and signed in on your phone?\n" +
+          "  • Are notifications allowed for it in Settings → Nudge?\n" +
+          "  • Did you pair this machine with a code from that same phone?\n\n" +
           "The question is still in the app inbox — open the app and answer it\n" +
           "there to confirm the rest of the loop works.",
       );

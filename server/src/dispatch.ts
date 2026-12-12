@@ -94,29 +94,35 @@ async function pageApns(
   if (tokens.length === 0) return 0;
 
   const results = await Promise.all(
-    tokens.map(async ({ token }) => {
-      const result = await sendApns(token, {
-        title: question.agent,
-        body: question.question,
-        // The app registers one category per option count, so the action
-        // buttons on the lock screen match the question.
-        category: `PAGER_${Math.min(options.length, 2)}`,
-        data: {
-          questionId: question.id,
-          options,
-          reason,
-          tag: question.tag,
+    tokens.map(async ({ token, environment }) => {
+      const result = await sendApns(
+        token,
+        {
+          title: question.agent,
+          body: question.question,
+          // The app registers one category per option count, so the action
+          // buttons on the lock screen match the question.
+          category: `PAGER_${Math.min(options.length, 2)}`,
+          data: {
+            questionId: question.id,
+            options,
+            reason,
+            tag: question.tag,
+          },
+          expiresInSeconds: Math.max(
+            60,
+            Math.floor((question.expires_at - Date.now()) / 1000),
+          ),
         },
-        expiresInSeconds: Math.max(
-          60,
-          Math.floor((question.expires_at - Date.now()) / 1000),
-        ),
-      });
+        environment,
+      );
 
       if (!result.ok && tokenIsDead(result)) {
         database.prepare(`DELETE FROM apns_tokens WHERE token = ?`).run(token);
       } else if (!result.ok) {
-        console.error(`[apns] ${result.status} ${result.reason ?? ""}`.trim());
+        console.error(
+          `[apns:${environment}] ${result.status} ${result.reason ?? ""}`.trim(),
+        );
       }
       return result.ok ? 1 : 0;
     }),

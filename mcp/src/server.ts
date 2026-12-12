@@ -23,7 +23,7 @@ export async function runServer(): Promise<void> {
   }
 
   const client = new PagerClient(config);
-  const server = new McpServer({ name: "pager", version: "0.1.0" });
+  const server = new McpServer({ name: "nudge", version: "0.1.0" });
 
   server.registerTool(
     "ask_human",

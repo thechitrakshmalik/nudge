@@ -1,5 +1,6 @@
 import { db } from "./db.js";
 import type { UserRow } from "./db.js";
+import type { ApnsEnvironment } from "./apns.js";
 
 /**
  * Who should answer this, and in what order.
@@ -128,14 +129,19 @@ export function subscriptionsForUser(userId: string) {
     .all(userId) as { endpoint: string; p256dh: string; auth: string }[];
 }
 
-/** Every APNs device token belonging to one person, across their devices. */
+/**
+ * Every APNs device token belonging to one person, across their devices,
+ * each with the environment that issued it. A person can hold a sandbox
+ * token (their Xcode build) and a production one (TestFlight) at the same
+ * time, and both have to be pushed to their own host.
+ */
 export function apnsTokensForUser(userId: string) {
   return db
     .prepare(
-      `SELECT a.token
+      `SELECT a.token, a.environment
        FROM apns_tokens a
        JOIN devices d ON d.id = a.device_id
        WHERE d.user_id = ?`,
     )
-    .all(userId) as { token: string }[];
+    .all(userId) as { token: string; environment: ApnsEnvironment }[];
 }

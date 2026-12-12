@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import UserNotifications
 
 @MainActor
 @Observable
@@ -20,6 +21,8 @@ final class AppModel {
     private(set) var busy = false
     /// Serving fabricated data because no server could be reached.
     private(set) var isDemo = false
+    /// An app whose only job is to buzz has to say so when it can't.
+    private(set) var pushAuthorization: UNAuthorizationStatus = .notDetermined
     var joinError: String?
 
     private var device: Device?
@@ -48,8 +51,31 @@ final class AppModel {
         PushService.shared.start()
     }
 
-    func requestNotifications() async {
+    /// Ask for notifications at the first moment the answer means something.
+    ///
+    /// This used to run at launch, so the system prompt landed on the welcome
+    /// screen before the person had typed their name — asking permission to
+    /// interrupt them on behalf of a team they had not joined yet, for agents
+    /// they had not connected. There is one prompt per install and no way to
+    /// re-ask, and a "Don't Allow" is the whole product dead, so it is worth
+    /// waiting the fifteen seconds until they are inside and the question
+    /// answers itself.
+    func requestNotificationsIfNeeded() async {
+        guard pushAuthorization == .notDetermined else { return }
         await PushService.shared.requestAuthorization()
+        pushAuthorization = PushService.shared.authorization
+    }
+
+    /// Re-read on every return to the foreground: the switch lives in
+    /// Settings, so it can change while the app is in the background.
+    func refreshPushAuthorization() async {
+        await PushService.shared.refreshAuthorization()
+        pushAuthorization = PushService.shared.authorization
+    }
+
+    /// True once we have asked and been told no — not merely "not yet asked".
+    var pushBlocked: Bool {
+        pushAuthorization == .denied
     }
 
     private func submitApnsToken(_ token: String) async {
@@ -69,8 +95,14 @@ final class AppModel {
     }
 
     /// Answer straight from a notification, where there is no card on screen.
+    ///
+    /// The system can launch the app *because* of the reply, so this may run
+    /// before `start()` has loaded the credential — in which case the answer
+    /// was being dropped on the floor, silently, which is the one failure this
+    /// product cannot have. Read the Keychain directly rather than wait.
     private func answerById(_ questionId: String, with value: String) async {
-        guard let device else { return }
+        guard let device = device ?? DeviceStore.load() else { return }
+        if self.device == nil { self.device = device }
         try? await PagerAPI.shared.answer(
             device, questionId: questionId, answer: value
         )
@@ -115,10 +147,14 @@ final class AppModel {
             status = nil
             screen = .welcome
         } catch {
-            // A server you cannot reach is a dead end, and the app is worth
-            // looking at without one. Fall into demo rather than stranding
-            // the person on an error screen.
-            enterDemo()
+            // Demo data is for someone who has never registered and is only
+            // looking around. This device *has* a team, so filling the inbox
+            // with invented questions during a dropped connection would be a
+            // lie told at exactly the wrong moment — the user cannot tell a
+            // fabricated page from a real one at a glance, and the whole
+            // product is "this is real, answer it". Say we can't reach the
+            // server, and offer to try again.
+            screen = .error(error.localizedDescription)
         }
     }
 
@@ -219,6 +255,8 @@ final class AppModel {
         screen = .inbox
         await refresh()
         startPolling(interval: inboxInterval, tick: refresh)
+        // Inside, with a team: now the prompt is a sentence they can answer.
+        await requestNotificationsIfNeeded()
     }
 
     /// A cheap probe so the app can tell "no server" from "not set up yet".
@@ -230,6 +268,16 @@ final class AppModel {
               let http = response as? HTTPURLResponse
         else { return false }
         return (200..<300).contains(http.statusCode)
+    }
+
+    /// Returning to the app: pick up where we left off, and retry if the
+    /// last attempt failed.
+    func resumeFromForeground() async {
+        if case .error = screen {
+            await start()
+        } else {
+            await refresh()
+        }
     }
 
     func refresh() async {
@@ -296,14 +344,19 @@ final class AppModel {
 
     // MARK: - Polling
 
+    /// `tick` is always a method on this model, so the closure holds the model
+    /// for as long as the task runs. That is intended — the model is owned by
+    /// the scene and outlives every poll — but it means a `[weak self]` here
+    /// would be decoration, not a guard, so it is left out rather than
+    /// implying a weakness the capture does not have. `stopPolling`, and the
+    /// cancel on the line below, are what actually end it.
     private func startPolling(interval: Duration, tick: @escaping () async -> Void) {
         pollTask?.cancel()
-        pollTask = Task { [weak self] in
+        pollTask = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: interval)
                 if Task.isCancelled { return }
                 await tick()
-                _ = self
             }
         }
     }

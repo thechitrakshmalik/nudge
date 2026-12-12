@@ -35,7 +35,12 @@ that matter:
 | `APNS_KEY_ID` | 10 characters, shown when you made the key |
 | `APNS_KEY` | the `.p8` contents, newlines written as `\n` |
 | `APNS_TOPIC` | `com.chitrakshmalik.nudge` |
-| `APNS_ENV` | `sandbox` for Xcode builds, `production` for TestFlight and the App Store |
+
+There is no `APNS_ENV`. Each phone reports whether its push token came from
+an Xcode build (sandbox) or from TestFlight / the App Store (production), and
+the server sends to the matching Apple host. Both work against one deployment,
+so shipping needs no change here — and there is no flag whose wrong value
+would silently unsubscribe every shipped phone.
 
 Leave `PORT` alone — Railway sets it.
 

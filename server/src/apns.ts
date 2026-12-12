@@ -15,13 +15,26 @@ const KEY_INLINE = process.env.APNS_KEY ?? "";
 const KEY_ID = process.env.APNS_KEY_ID ?? "";
 const TEAM_ID = process.env.APNS_TEAM_ID ?? "";
 const TOPIC = process.env.APNS_TOPIC ?? "com.chitrakshmalik.nudge";
-/** "production" talks to App Store / TestFlight builds; "sandbox" to Xcode builds. */
-const ENV = process.env.APNS_ENV ?? "sandbox";
 
-const HOST =
-  ENV === "production"
-    ? "https://api.push.apple.com"
-    : "https://api.sandbox.push.apple.com";
+/**
+ * A device token is only valid against the environment that issued it, and
+ * the two cannot be told apart by looking at them. An Xcode build registers
+ * a sandbox token; a TestFlight or App Store build registers a production
+ * one — and the same server has to serve both, because the day we ship is
+ * the day development carries on.
+ *
+ * So the environment travels with the token (the app reports it, the
+ * `apns_tokens` row stores it) and each send picks its own host. There is no
+ * global switch to forget to flip: sending a production token to the sandbox
+ * host returns BadDeviceToken, which we treat as a dead token and delete, so
+ * one wrong flag would have quietly unsubscribed every shipped phone.
+ */
+export type ApnsEnvironment = "sandbox" | "production";
+
+const HOSTS: Record<ApnsEnvironment, string> = {
+  production: "https://api.push.apple.com",
+  sandbox: "https://api.sandbox.push.apple.com",
+};
 
 function loadKey(): string | null {
   if (KEY_INLINE) return KEY_INLINE.replace(/\\n/g, "\n");
@@ -91,24 +104,29 @@ export interface ApnsResult {
   reason?: string;
 }
 
-let session: http2.ClientHttp2Session | null = null;
+/** One long-lived HTTP/2 session per environment, opened on first use. */
+const sessions = new Map<ApnsEnvironment, http2.ClientHttp2Session>();
 
-function connect(): http2.ClientHttp2Session {
-  if (session && !session.closed && !session.destroyed) return session;
-  session = http2.connect(HOST);
+function connect(environment: ApnsEnvironment): http2.ClientHttp2Session {
+  const open = sessions.get(environment);
+  if (open && !open.closed && !open.destroyed) return open;
+
+  const session = http2.connect(HOSTS[environment]);
   session.on("error", (err) => {
-    console.error("[apns] session error:", err.message);
-    session = null;
+    console.error(`[apns:${environment}] session error:`, err.message);
+    sessions.delete(environment);
   });
   session.on("close", () => {
-    session = null;
+    if (sessions.get(environment) === session) sessions.delete(environment);
   });
+  sessions.set(environment, session);
   return session;
 }
 
 export function sendApns(
   deviceToken: string,
   alert: ApnsAlert,
+  environment: ApnsEnvironment = "sandbox",
 ): Promise<ApnsResult> {
   if (!apnsConfigured) {
     return Promise.resolve({ ok: false, status: 0, reason: "NotConfigured" });
@@ -135,7 +153,7 @@ export function sendApns(
     };
 
     try {
-      const client = connect();
+      const client = connect(environment);
       const req = client.request({
         ":method": "POST",
         ":path": `/3/device/${deviceToken}`,

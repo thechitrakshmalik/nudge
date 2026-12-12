@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
@@ -19,6 +20,7 @@ struct RootView: View {
                 PairingView(code: code)
             case .inbox:
                 if model.isDemo { DemoBanner() }
+                if model.pushBlocked { NotificationsOffBanner() }
                 InboxHeader(
                     user: model.user,
                     statusLine: statusLine,
@@ -139,6 +141,33 @@ private struct DemoBanner: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
         .background(Theme.accent)
+    }
+}
+
+/// Notifications off is not a degraded state — it is the product not working.
+/// Every question would sit unseen in an app nobody has a reason to open.
+private struct NotificationsOffBanner: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.ink).frame(width: 8, height: 8)
+            Text("Notifications are off — nothing will reach you")
+                .font(Font2.body(13, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Turn on") {
+                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                UIApplication.shared.open(url)
+            }
+            .font(Font2.body(13, weight: .semibold))
+            .foregroundStyle(Theme.ink)
+            .underline()
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(Theme.accentPale)
+        .ruleBelow()
     }
 }
 

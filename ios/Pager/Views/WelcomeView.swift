@@ -35,7 +35,9 @@ struct WelcomeView: View {
                     .font(Font2.heading(22))
                     .tracking(-0.44)
                 Spacer()
-                Text("v1.0")
+                // Read from the bundle: the hardcoded "v1.0" here disagreed
+                // with the version actually being built.
+                Text(Bundle.main.shortVersion)
                     .font(Font2.mono(12))
                     .foregroundStyle(Theme.neutral700)
             }
@@ -128,5 +130,13 @@ struct WelcomeView: View {
             }
             .padding(.bottom, 32)
         }
+    }
+}
+
+extension Bundle {
+    /// "v1.0" — the marketing version, as the App Store shows it.
+    var shortVersion: String {
+        let version = object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return "v\(version ?? "—")"
     }
 }

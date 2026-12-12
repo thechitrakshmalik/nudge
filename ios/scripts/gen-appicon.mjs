@@ -1,6 +1,10 @@
 #!/usr/bin/env node
-/* App icon — "07 Signal lamp" from the design system, ink colourway.
+/* App icon — "07 Signal lamp" from the design system, paper colourway.
    A red lamp with two pairs of opposing arcs, drawn flat with butt ends.
+
+   Paper ground with ink arcs, so the icon matches the app it opens: every
+   screen inside is paper, and a near-black tile was the only dark surface
+   anywhere in the product. Pass --ink for the old dark colourway.
 
    The artwork is pure geometry: both ring pairs are concentric with the
    lamp (r=160 and r=260 about 512,512), each a 90° arc on the left and
@@ -16,10 +20,16 @@ const SIZE = 1024;
 const SS = 4;
 const N = SIZE * SS;
 
-// cw-ink
-const BG = [0x20, 0x1e, 0x1d];
-const FG = [0xf3, 0xf2, 0xf2];
-const AC = [0xec, 0x30, 0x13];
+const INK = [0x20, 0x1e, 0x1d];
+const PAPER = [0xf3, 0xf2, 0xf2];
+const ACCENT = [0xec, 0x30, 0x13];
+
+/* cw-paper by default; cw-ink behind --ink. Only the ground and the arcs
+   swap — the lamp is the accent in both, because that is the signal. */
+const inkColourway = process.argv.includes("--ink");
+const BG = inkColourway ? INK : PAPER;
+const FG = inkColourway ? PAPER : INK;
+const AC = ACCENT;
 
 const C = 512;          // centre, in design units
 const LAMP = 92;

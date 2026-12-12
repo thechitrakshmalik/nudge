@@ -75,6 +75,30 @@ function authTeam(c: Context): TeamRow | null {
 
 const unauthorized = (c: Context) => c.json({ error: "unauthorized" }, 401);
 
+/**
+ * A code nobody else is already using.
+ *
+ * Both code spaces are small enough to collide eventually — 32^8 invite codes
+ * and 32^6 live pairing codes — and a collision is not a cosmetic problem:
+ * a duplicate invite code would join someone to an arbitrary one of the two
+ * teams that share it, and a duplicate pairing code hits the primary key and
+ * fails the request outright. Drawing again costs nothing.
+ */
+function unusedCode(length: number, taken: (code: string) => boolean): string {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const code = pairingCode(length);
+    if (!taken(code)) return code;
+  }
+  // Astronomically unlikely; a longer code is still better than a wrong team.
+  return pairingCode(length + 4);
+}
+
+const inviteCodeTaken = (code: string) =>
+  Boolean(db.prepare(`SELECT 1 FROM teams WHERE invite_code = ?`).get(code));
+
+const pairingCodeTaken = (code: string) =>
+  Boolean(db.prepare(`SELECT 1 FROM pairing_codes WHERE code = ?`).get(code));
+
 function tagsFor(userId: string): string[] {
   return (
     db
@@ -158,7 +182,7 @@ app.post("/api/devices", async (c) => {
     db.prepare(
       `INSERT INTO teams (id, name, token, invite_code, created_at)
        VALUES (?, ?, NULL, ?, ?)`,
-    ).run(teamId, "My team", pairingCode(8), now);
+    ).run(teamId, "My team", unusedCode(8, inviteCodeTaken), now);
     team = db.prepare(`SELECT * FROM teams WHERE id = ?`).get(teamId) as TeamRow;
   }
 
@@ -322,7 +346,13 @@ app.post("/api/devices/:id/pairing-code", (c) => {
     `DELETE FROM pairing_codes WHERE device_id = ? AND claimed_at IS NULL`,
   ).run(session.device.id);
 
-  const code = pairingCode();
+  // Expired codes are nobody's: clear them out so the live space stays small
+  // and a long-lived server doesn't slowly fill up with dead rows.
+  db.prepare(`DELETE FROM pairing_codes WHERE expires_at < ?`).run(
+    Date.now() - PAIRING_TTL_MS,
+  );
+
+  const code = unusedCode(6, pairingCodeTaken);
   const expiresAt = Date.now() + PAIRING_TTL_MS;
 
   db.prepare(
@@ -672,6 +702,12 @@ app.get("/api/teams/route-preview", (c) => {
 
 const webDir = resolve(fileURLToPath(new URL("../../web", import.meta.url)));
 const webRoot = relative(process.cwd(), webDir) || ".";
+
+// The catch-all below serves the web app's index.html for any unmatched path,
+// which is right for a single-page app and wrong for the API: a client that
+// got a path slightly wrong received 200 and a page of HTML, and reported it
+// as "couldn't read the server's response" rather than "no such endpoint".
+app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
 
 app.use("/*", serveStatic({ root: webRoot }));
 app.get("/*", serveStatic({ path: `${webRoot}/index.html` }));

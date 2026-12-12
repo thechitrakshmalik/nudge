@@ -6,3 +6,6 @@ dist/
 *.db-shm
 .env
 .DS_Store
+
+# Xcode per-user UI state: churns on every window move, means nothing to anyone else.
+xcuserdata/

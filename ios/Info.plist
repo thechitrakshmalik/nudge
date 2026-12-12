@@ -20,5 +20,18 @@
 	<array>
 		<string>remote-notification</string>
 	</array>
+	<!-- The whole product is paper. Without this the app inherits the
+	     phone's dark mode for anything SwiftUI doesn't draw — above all the
+	     launch screen, which is the system's, not ours. On a phone in dark
+	     mode that launch screen was solid black, so every cold start opened
+	     on a black rectangle before the first frame arrived. -->
+	<key>UIUserInterfaceStyle</key>
+	<string>Light</string>
+	<!-- Paper, explicitly, rather than whatever systemBackground resolves to. -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 </dict>
 </plist>
