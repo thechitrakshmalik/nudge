@@ -29,6 +29,10 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
 
     private var questionId: String?
     private var answering = false
+    /// The exact strings the agent offered, by button tag. The answer sent
+    /// is this, never the button's rendered title — a title can be
+    /// truncated or transformed, and the agent is matching on the string.
+    private var options: [String] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -61,9 +65,17 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
     }
 
     func didReceive(_ notification: UNNotification) {
+        // The system may hand us the same notification again — an update, or
+        // a re-presentation. Building the stack twice stacked two copies of
+        // the question and two sets of buttons on top of each other.
+        stack.arrangedSubviews.forEach {
+            stack.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+
         let info = notification.request.content.userInfo
         questionId = info["questionId"] as? String
-        let options = (info["options"] as? [String]) ?? []
+        options = (info["options"] as? [String]) ?? []
 
         questionLabel.text = notification.request.content.body
         stack.addArrangedSubview(questionLabel)
@@ -86,36 +98,47 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
     }
 
     private func optionButton(title: String, index: Int) -> UIButton {
-        let button = UIButton(type: .system)
-        button.setTitle(title, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 17, weight: .bold)
-        button.contentHorizontalAlignment = .leading
-        button.contentEdgeInsets = UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
-        button.layer.cornerRadius = 0          // Modernist: no rounded corners.
-        button.tag = index
+        // UIButton.Configuration rather than contentEdgeInsets: the latter is
+        // deprecated and is ignored outright on a button that has a
+        // configuration, which would have left the labels flush to the edge.
+        var config = UIButton.Configuration.plain()
+        config.contentInsets = NSDirectionalEdgeInsets(
+            top: 14, leading: 16, bottom: 14, trailing: 16
+        )
+        config.background.cornerRadius = 0     // Modernist: no rounded corners.
+        config.title = title
+        config.titleTextAttributesTransformer = .init { attributes in
+            var updated = attributes
+            updated.font = UIFont.systemFont(ofSize: 17, weight: .bold)
+            return updated
+        }
 
         // First option carries the accent, the rest are outlined — same
         // hierarchy the in-app card uses.
         if index == 0 {
-            button.backgroundColor = Ink.accent
-            button.setTitleColor(.white, for: .normal)
+            config.background.backgroundColor = Ink.accent
+            config.baseForegroundColor = .white
         } else {
-            button.backgroundColor = .clear
-            button.setTitleColor(Ink.ink, for: .normal)
-            button.layer.borderWidth = 1.5
-            button.layer.borderColor = Ink.ink.cgColor
+            config.background.backgroundColor = .clear
+            config.background.strokeColor = Ink.ink
+            config.background.strokeWidth = 1.5
+            config.baseForegroundColor = Ink.ink
         }
 
+        let button = UIButton(configuration: config)
+        button.contentHorizontalAlignment = .leading
+        button.tag = index
         button.addTarget(self, action: #selector(optionTapped(_:)), for: .touchUpInside)
         return button
     }
 
     @objc private func optionTapped(_ sender: UIButton) {
-        guard !answering, let title = sender.title(for: .normal) else { return }
+        guard !answering, options.indices.contains(sender.tag) else { return }
+        let answer = options[sender.tag]
         answering = true
         setButtons(enabled: false)
         show(status: "Sending…", failed: false)
-        Task { await submit(answer: title) }
+        Task { await submit(answer: answer) }
     }
 
     private func submit(answer: String) async {

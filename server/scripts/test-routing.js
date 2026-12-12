@@ -112,5 +112,18 @@ check("unknown tag still returns the full team",
   orphan.length === 7 && orphan.every((c) => !c.hasTag));
 check("unknown tag still prefers awake people", orphan[0].awake === true);
 
+/* --- notification categories are a contract with two files in the app --- */
+const { apnsCategory } = await import("../dist/dispatch.js");
+
+// These four strings must appear in PushService.registerCategories and in
+// NudgeContent/Info.plist's UNNotificationExtensionCategory. A category
+// neither knows arrives as a bare banner with nothing to tap.
+check("no options maps to the no-options category",
+  apnsCategory(0) === "PAGER_QUESTION", apnsCategory(0));
+check("one option", apnsCategory(1) === "PAGER_1");
+check("two options", apnsCategory(2) === "PAGER_2");
+check("more than two options still uses a registered category",
+  apnsCategory(4) === "PAGER_2", apnsCategory(4));
+
 console.log(failures === 0 ? "\nAll routing checks passed." : `\n${failures} failed.`);
 process.exit(failures === 0 ? 0 : 1);

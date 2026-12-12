@@ -14,6 +14,20 @@ import {
 import { signal } from "./waiters.js";
 
 const MAX_QUESTION_LEN = 2000;
+
+/**
+ * Which notification category this question's options map to.
+ *
+ * These names are a contract with two places in the iOS app: the categories
+ * PushService registers at launch, and UNNotificationExtensionCategory in the
+ * content extension's Info.plist. A category neither of them knows arrives as
+ * a bare banner.
+ */
+export function apnsCategory(optionCount: number): string {
+  if (optionCount <= 0) return "PAGER_QUESTION";
+  return `PAGER_${Math.min(optionCount, 2)}`;
+}
+
 const MAX_OPTIONS = 4;
 const MAX_OPTION_LEN = 60;
 
@@ -101,8 +115,12 @@ async function pageApns(
           title: question.agent,
           body: question.question,
           // The app registers one category per option count, so the action
-          // buttons on the lock screen match the question.
-          category: `PAGER_${Math.min(options.length, 2)}`,
+          // buttons on the lock screen match the question. Zero options is
+          // its own category: `PAGER_0` is registered by nothing — not the
+          // app, not the content extension — so a question without options
+          // arrived with no reply field and no buttons, answerable only by
+          // opening the app.
+          category: apnsCategory(options.length),
           data: {
             questionId: question.id,
             options,
