@@ -138,6 +138,13 @@ Version is still `0.1.0`; bump and publish when you are ready.
 - **Scrolled content passes under the status bar** on the welcome screen, so
   the accent square can sit behind the clock if you push the scroll far enough
   with the keyboard up.
+- **Typed answers get iOS's curly quotes.** `'unknown'` becomes `‘unknown’`
+  on its way to the agent, which matters when the answer lands in a shell
+  command, a filename or a SQL literal. The obvious fix — setting
+  `smartQuotesType` on `UITextField.appearance()` — crashes the app: it is not
+  an appearance-proxy property and UIKit asserts when it applies it. SwiftUI
+  has no per-field switch, so this needs either a `UIViewRepresentable` text
+  field or normalising the string before it is sent.
 - **No rate limit on `POST /api/devices`.** Anyone can create unlimited teams.
   Fine today, not fine at the scale you are aiming for.
 
