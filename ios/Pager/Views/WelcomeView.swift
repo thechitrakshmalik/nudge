@@ -10,41 +10,53 @@ struct WelcomeView: View {
     private enum Field { case name, invite }
 
     var body: some View {
-        // Scrolls rather than compresses: the fields sit low on the screen, so
-        // when the keyboard takes half the height the fixed-height rows no
-        // longer fit and the wordmark was being pushed under the status bar.
-        GeometryReader { proxy in
-            ScrollView {
-                content
-                    .padding(.horizontal, 24)
-                    .frame(
-                        maxWidth: .infinity,
-                        minHeight: proxy.size.height,
-                        alignment: .topLeading
-                    )
+        // The masthead is pinned and only the body scrolls. Keeping it inside
+        // the ScrollView meant that once the keyboard shortened the viewport,
+        // the content could be pushed up far enough to pass behind the status
+        // bar — the accent square ended up sitting over the clock.
+        VStack(alignment: .leading, spacing: 0) {
+            masthead
+
+            GeometryReader { proxy in
+                ScrollView {
+                    content
+                        .padding(.horizontal, 24)
+                        .frame(
+                            maxWidth: .infinity,
+                            minHeight: proxy.size.height,
+                            alignment: .topLeading
+                        )
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    private var masthead: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("NUDGE")
+                .font(Font2.heading(22))
+                .tracking(-0.44)
+            Spacer()
+            // Read from the bundle: the hardcoded "v1.0" here disagreed
+            // with the version actually being built.
+            Text(Bundle.main.shortVersion)
+                .font(Font2.mono(12))
+                .foregroundStyle(Theme.neutral700)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 24)
+        .padding(.bottom, 16)
+        // Opaque, or the scrolling headline reads straight through the
+        // masthead and collides with the wordmark and its rule.
+        .background(Theme.bg)
+        .ruleBelow()
+        .zIndex(1)
     }
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("NUDGE")
-                    .font(Font2.heading(22))
-                    .tracking(-0.44)
-                Spacer()
-                // Read from the bundle: the hardcoded "v1.0" here disagreed
-                // with the version actually being built.
-                Text(Bundle.main.shortVersion)
-                    .font(Font2.mono(12))
-                    .foregroundStyle(Theme.neutral700)
-            }
-            .padding(.top, 24)
-            .padding(.bottom, 16)
-            .ruleBelow()
-
             Spacer(minLength: 24)
 
             VStack(alignment: .leading, spacing: 16) {
