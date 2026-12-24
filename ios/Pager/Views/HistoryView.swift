@@ -88,7 +88,8 @@ struct HistoryView: View {
                 .font(Font2.body(14, weight: .semibold))
                 .foregroundStyle(active ? Theme.bg : Theme.ink)
                 .padding(.horizontal, 14)
-                .frame(height: 36)
+                .padding(.vertical, 8)
+                .frame(minHeight: 36)
                 .background(active ? Theme.ink : Theme.bg)
                 .overlay { Rectangle().stroke(Theme.ink, lineWidth: 1.5) }
         }

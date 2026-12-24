@@ -29,12 +29,12 @@ struct PairingView: View {
                             Rectangle().fill(Theme.ink).frame(width: Theme.rule)
                         }
                         Text(String(character))
-                            .font(Font2.mono(34, weight: .bold))
+                            .font(Font2.mono(34, weight: .bold, max: 44))
                             .foregroundStyle(Theme.ink)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .frame(height: 72)
+                .frame(minHeight: 72)
                 .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(code.code.map(String.init).joined(separator: " "))

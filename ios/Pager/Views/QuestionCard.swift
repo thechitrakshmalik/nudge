@@ -13,6 +13,8 @@ struct QuestionCard: View {
     @State private var draft = ""
     @FocusState private var typing: Bool
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
@@ -62,25 +64,36 @@ struct QuestionCard: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
+        // The agent's name is an identifier people retype; breaking it across
+        // two lines mid-word is worse than giving it a row of its own, which
+        // is what happens once the tags beside it stop fitting.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+
+        return layout {
             Button(action: onShowRoute) {
                 Text(question.agent)
                     .font(Font2.mono(14, weight: .bold))
                     .foregroundStyle(Theme.accentDeep)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Shows who has been asked")
 
-            Spacer(minLength: 4)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
 
-            if let tag = question.tag {
-                Tag(text: tag, kind: .outline)
-            }
-            TimelineView(.periodic(from: .now, by: 15)) { _ in
-                Tag(text: question.age, kind: .neutral)
+            HStack(spacing: 8) {
+                if let tag = question.tag {
+                    Tag(text: tag, kind: .outline)
+                }
+                TimelineView(.periodic(from: .now, by: 15)) { _ in
+                    Tag(text: question.age, kind: .neutral)
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// One ink box with the options stacked inside it, divided by rules.

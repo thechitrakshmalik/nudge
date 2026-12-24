@@ -38,16 +38,24 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         super.viewDidLoad()
         view.backgroundColor = Ink.bg
 
+        // Scaled, and told to keep scaling: a label built from a plain
+        // systemFont ignores the reader's text size, and this sheet is read
+        // off a lock screen at arm's length. The question is capped, since a
+        // notification gets a fixed slice of the screen and its buttons have
+        // to stay on it.
         questionLabel.numberOfLines = 0
-        questionLabel.font = .systemFont(ofSize: 20, weight: .heavy)
+        questionLabel.font = Self.scaled(20, weight: .heavy, style: .title3, max: 30)
+        questionLabel.adjustsFontForContentSizeCategory = true
         questionLabel.textColor = Ink.ink
 
         contextLabel.numberOfLines = 0
-        contextLabel.font = .systemFont(ofSize: 14, weight: .regular)
+        contextLabel.font = Self.scaled(14, weight: .regular, style: .subheadline)
+        contextLabel.adjustsFontForContentSizeCategory = true
         contextLabel.textColor = Ink.muted
 
         statusLabel.numberOfLines = 0
-        statusLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        statusLabel.font = Self.scaled(14, weight: .semibold, style: .subheadline)
+        statusLabel.adjustsFontForContentSizeCategory = true
         statusLabel.textColor = Ink.accent
         statusLabel.isHidden = true
 
@@ -97,6 +105,22 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         }
     }
 
+    /// A system font at a given point size that tracks the reader's text
+    /// size, which `UIFont.systemFont(ofSize:)` on its own never does.
+    private static func scaled(
+        _ size: CGFloat,
+        weight: UIFont.Weight,
+        style: UIFont.TextStyle,
+        max ceiling: CGFloat? = nil
+    ) -> UIFont {
+        let base = UIFont.systemFont(ofSize: size, weight: weight)
+        let metrics = UIFontMetrics(forTextStyle: style)
+        if let ceiling {
+            return metrics.scaledFont(for: base, maximumPointSize: ceiling)
+        }
+        return metrics.scaledFont(for: base)
+    }
+
     private func optionButton(title: String, index: Int) -> UIButton {
         // UIButton.Configuration rather than contentEdgeInsets: the latter is
         // deprecated and is ignored outright on a button that has a
@@ -109,7 +133,7 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         config.title = title
         config.titleTextAttributesTransformer = .init { attributes in
             var updated = attributes
-            updated.font = UIFont.systemFont(ofSize: 17, weight: .bold)
+            updated.font = Self.scaled(17, weight: .bold, style: .body)
             return updated
         }
 

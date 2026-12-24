@@ -45,6 +45,36 @@ variable** — the one in Railway is now ignored and can be deleted.
 | Privacy manifest | `PrivacyInfo.xcprivacy`, required for submission |
 | Version | 1.0, read from the bundle |
 | Minimum iOS | 26 → 17 |
+| Dynamic Type | every size scales; display type capped; rows reflow |
+
+### Dynamic Type, specifically
+
+The app used to ignore the reader's text size completely — every font was
+`fixedSize:` or a bare `.system(size:)`, both of which opt out, and around
+twenty rows were pinned to exact heights. Set the slider to the largest
+accessibility size and the screen did not move a pixel.
+
+It now scales:
+
+- `Font2.heading` and `Font2.body` build Archivo `relativeTo:` the nearest
+  text style. `Font2.mono` scales a monospaced `UIFont` through
+  `UIFontMetrics`, because SwiftUI has no `.system(size:relativeTo:)`.
+- Display type is capped at `.xxLarge` via `.displayType()` — the 40pt
+  headlines and the NUDGE wordmark. Everything you have to *read* — the
+  question, the options, the status line, the routing order — is uncapped.
+  Codes that must stay on one line beside a button pass `max:` to `mono`.
+- Fixed heights became minimums with padding inside them, and fixed widths
+  became `@ScaledMetric`, clamped where they sit beside something that needs
+  the rest of the row.
+- Four rows reflow from a row into a column at accessibility sizes: the inbox
+  header, the question card's agent line, the routing sheet's header and its
+  stop rows, and the working-hours steppers. Without that, "History" wrapped
+  mid-word, the profile sheet ran off the side of the screen, and "Priya
+  Raman" came out one letter per line.
+
+At the default text size the result is pixel-identical to the build before
+the change — verified by screenshotting the welcome screen from both builds
+and diffing: zero differing pixels below the status bar.
 
 ### The minimum-iOS change, specifically
 

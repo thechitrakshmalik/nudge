@@ -63,26 +63,39 @@ private struct InboxHeader: View {
     let onProfile: () -> Void
     let onHistory: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        // Title beside the actions until the text is large enough that the
+        // two start squeezing each other into two-line buttons; then the row
+        // becomes a column and everything gets its full width back.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+
+        layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text("NUDGE")
                     .font(Font2.heading(22))
                     .tracking(-0.44)
                     .foregroundStyle(Theme.ink)
+                    .displayType()
 
-                HStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Rectangle()
                         .fill(user?.isAwakeNow == true ? Theme.accent : Theme.neutral400)
                         .frame(width: 8, height: 8)
+                        .alignmentGuide(.firstTextBaseline) { $0.height }
                     Text(statusLine)
                         .font(Font2.body(13, weight: .medium))
                         .foregroundStyle(Theme.neutral700)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            Spacer(minLength: 8)
+            // Only in the row: a Spacer in the column is greedy and opens a
+            // chasm between the title and the buttons.
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
 
             // Both actions get the same treatment and height. Bare text
             // beside a bordered box read as two unrelated things.
@@ -91,8 +104,12 @@ private struct InboxHeader: View {
                     Text("History")
                         .font(Font2.body(14, weight: .semibold))
                         .foregroundStyle(Theme.ink)
+                        // One word: it grows, it never wraps.
+                        .lineLimit(1)
+                        .fixedSize()
                         .padding(.horizontal, 12)
-                        .frame(height: 40)
+                        .padding(.vertical, 9)
+                        .frame(minHeight: 40)
                         .overlay { Rectangle().stroke(Theme.ink, lineWidth: 1.5) }
                 }
                 .buttonStyle(.plain)
@@ -101,13 +118,19 @@ private struct InboxHeader: View {
                     Text(initials)
                         .font(Font2.body(14, weight: .semibold))
                         .foregroundStyle(Theme.bg)
-                        .frame(width: 40, height: 40)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(8)
+                        .frame(minWidth: 40, minHeight: 40)
                         .background(Theme.ink)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Your profile")
             }
         }
+        // Without a Spacer the column only takes the width of its widest
+        // line, and the header — rule and all — drifts into the middle.
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24)
         .padding(.top, 14)
         .padding(.bottom, 14)
@@ -196,6 +219,7 @@ private struct ErrorView: View {
                 .tracking(-1.2)
                 .lineSpacing(-4)
                 .foregroundStyle(Theme.ink)
+                .displayType()
 
             Text(message)
                 .font(Font2.body(16))

@@ -52,6 +52,7 @@ private struct EmptyInbox: View {
                 .tracking(-1.2)
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
+                .displayType()
 
             Text(paired
                  ? "Your agents are running. If one gets stuck on something only you can answer, your phone will buzz once."

@@ -9,7 +9,19 @@ struct ProfileView: View {
     @State private var edit: ProfileEdit
     @State private var newTag = ""
     @State private var copied = false
+
+    // Widths that have to grow with the text they hold. A minWidth beside a
+    // SecondaryBlock — which asks for maxWidth: .infinity — only makes the
+    // two share the row evenly, which is not what any of these are.
+    // Clamped as well as scaled: these sit beside things that need the rest
+    // of the row, and a width that only ever grows pushes the whole sheet
+    // wider than the screen.
+    @ScaledMetric(relativeTo: .title3) private var stepWidth: CGFloat = 46
+    @ScaledMetric(relativeTo: .subheadline) private var addWidth: CGFloat = 80
+    @ScaledMetric(relativeTo: .callout) private var copyWidth: CGFloat = 100
     @FocusState private var nameFocused: Bool
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private let suggested = ["security", "infra", "db", "backend", "frontend",
                              "billing", "design", "legal", "data", "mobile"]
@@ -66,7 +78,8 @@ struct ProfileView: View {
                     .focused($nameFocused)
                     .submitLabel(.done)
                     .padding(.horizontal, 14)
-                    .frame(height: 48)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 48)
                     .overlay {
                         Rectangle().stroke(
                             nameFocused ? Theme.accent : Theme.ink,
@@ -90,7 +103,8 @@ struct ProfileView: View {
                             .foregroundStyle(Theme.accentDeep)
                     }
                     .padding(.horizontal, 14)
-                    .frame(height: 48)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 48)
                     .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
                 }
                 .buttonStyle(.plain)
@@ -125,7 +139,7 @@ struct ProfileView: View {
 
             HStack(alignment: .firstTextBaseline) {
                 Text("\(pad(edit.hoursStart)):00 — \(pad(edit.hoursEnd)):00")
-                    .font(Font2.mono(20, weight: .bold))
+                    .font(Font2.mono(20, weight: .bold, max: 26))
                 Spacer()
                 Tag(text: awakeNow ? "Awake" : "Asleep",
                     kind: awakeNow ? .accent : .neutral)
@@ -144,7 +158,13 @@ struct ProfileView: View {
                 }
             }
 
-            HStack(spacing: 8) {
+            // Two steppers fit across the screen until the plus and minus
+            // grow; past that they go one above the other rather than
+            // dragging the sheet off the side.
+            let steppers = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+            steppers {
                 stepper("Start", hour: $edit.hoursStart)
                 stepper("End", hour: $edit.hoursEnd)
             }
@@ -208,7 +228,7 @@ struct ProfileView: View {
             Text("\(label) \(pad(hour.wrappedValue)):00")
                 .font(Font2.body(15, weight: .semibold))
                 .foregroundStyle(Theme.ink)
-                .lineLimit(1)
+                .lineLimit(2)
                 .minimumScaleFactor(0.85)
                 .padding(.leading, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -223,7 +243,7 @@ struct ProfileView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(SecondaryBlock(height: 44, bordered: false))
-            .frame(width: 46)
+            .frame(width: min(stepWidth, 68))
             .accessibilityLabel("Decrease \(label.lowercased()) hour")
 
             Rectangle().fill(Theme.ink).frame(width: 1.5)
@@ -236,10 +256,10 @@ struct ProfileView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(SecondaryBlock(height: 44, bordered: false))
-            .frame(width: 46)
+            .frame(width: min(stepWidth, 68))
             .accessibilityLabel("Increase \(label.lowercased()) hour")
         }
-        .frame(height: 44)
+        .frame(minHeight: 44)
         .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
         .accessibilityElement(children: .contain)
         .accessibilityValue("\(hour.wrappedValue) hundred hours")
@@ -282,7 +302,7 @@ struct ProfileView: View {
                 Rectangle().fill(Theme.ink).frame(width: Theme.rule)
                 Button("Add", action: addTag)
                     .buttonStyle(SecondaryBlock(height: 44, bordered: false))
-                    .frame(width: 80)
+                    .frame(width: min(addWidth, 120))
                     .disabled(cleaned(newTag).isEmpty)
             }
             .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
@@ -317,7 +337,7 @@ struct ProfileView: View {
 
                 HStack(spacing: 0) {
                     Text(code)
-                        .font(Font2.mono(22, weight: .bold))
+                        .font(Font2.mono(22, weight: .bold, max: 28))
                         .tracking(2.6)
                         .padding(.leading, 16)
                     Spacer(minLength: 8)
@@ -332,7 +352,7 @@ struct ProfileView: View {
                         Text(copied ? "Copied" : "Copy")
                     }
                     .buttonStyle(SecondaryBlock(height: 48, bordered: false))
-                    .frame(width: 100)
+                    .frame(width: min(copyWidth, 150))
                 }
                 .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
 
@@ -364,17 +384,19 @@ private struct FlowTags: View {
     let selected: Set<String>
     let onTap: (String) -> Void
 
-    private let columns = [GridItem(.adaptive(minimum: 92), spacing: 8)]
+    @ScaledMetric(relativeTo: .subheadline) private var columnMin: CGFloat = 92
 
     var body: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+        let columns = [GridItem(.adaptive(minimum: min(columnMin, 180)), spacing: 8)]
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
             ForEach(tags, id: \.self) { tag in
                 let on = selected.contains(tag)
                 Button { onTap(tag) } label: {
                     Text(tag)
                         .font(Font2.body(14, weight: .semibold))
                         .foregroundStyle(on ? Theme.bg : Theme.ink)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(on ? Theme.ink : Theme.bg)
                         .overlay { Rectangle().stroke(Theme.ink, lineWidth: 1.5) }

@@ -27,34 +27,101 @@ enum Theme {
 
 // MARK: - Type
 
-/// Archivo is the system's typeface. It is not bundled yet, so each role
-/// falls back to the nearest system configuration — heavy weights with the
-/// tracking pulled in, which keeps the layout honest until the font ships.
+/// Archivo is the system's typeface, bundled with the app; each role falls
+/// back to the nearest system configuration if it ever fails to load.
+///
+/// Every role here scales with the reader's text size. A custom font only
+/// does that when it is built `relativeTo:` a text style — `fixedSize:`,
+/// which this used to pass everywhere, opts out — and at the default size it
+/// still renders at exactly `size`, so nothing in the design moves until
+/// somebody moves the slider.
 enum Font2 {
     private static let archivoAvailable: Bool = {
         UIFont(name: "Archivo-ExtraBold", size: 12) != nil
             && UIFont(name: "Archivo-Regular", size: 12) != nil
     }()
 
+    /// The text style each point size borrows its scaling curve from: the
+    /// nearest one, so a 13pt line grows like a footnote and a 40pt line
+    /// grows like a large title.
+    private static func curve(for size: CGFloat) -> Font.TextStyle {
+        switch size {
+        case ..<12: .caption2
+        case ..<13: .caption
+        case ..<14: .footnote
+        case ..<16: .subheadline
+        case ..<18: .callout
+        case ..<20: .body
+        case ..<22: .title3
+        case ..<28: .title2
+        default: .largeTitle
+        }
+    }
+
     /// Display and headings — 800 weight, tight.
     static func heading(_ size: CGFloat) -> Font {
         archivoAvailable
-            ? .custom("Archivo-ExtraBold", fixedSize: size)
-            : .system(size: size, weight: .heavy)
+            ? .custom("Archivo-ExtraBold", size: size, relativeTo: curve(for: size))
+            : .system(curve(for: size), weight: .heavy)
     }
 
     static func body(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        guard archivoAvailable else { return .system(size: size, weight: weight) }
+        guard archivoAvailable else { return .system(curve(for: size), weight: weight) }
         // Font.Weight isn't Comparable, so match the two faces the system
         // actually ships rather than trying to order them.
         let heavier: Set<Font.Weight> = [.semibold, .bold, .heavy, .black]
         let face = heavier.contains(weight) ? "Archivo-SemiBold" : "Archivo-Regular"
-        return .custom(face, fixedSize: size)
+        return .custom(face, size: size, relativeTo: curve(for: size))
     }
 
     /// Codes, agent names, timings — anything read aloud or retyped.
-    static func mono(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
+    /// SwiftUI has no `.system(size:relativeTo:)`, so this scales a
+    /// monospaced UIFont and hands the result over. That reads the device's
+    /// text size directly rather than the view's, so `.displayType()` does
+    /// not reach it — pass `max:` to cap a code that would otherwise run off
+    /// the side of its box.
+    static func mono(
+        _ size: CGFloat,
+        weight: Font.Weight = .medium,
+        max ceiling: CGFloat? = nil
+    ) -> Font {
+        let base = UIFont.monospacedSystemFont(ofSize: size, weight: uiWeight(weight))
+        let metrics = UIFontMetrics(forTextStyle: uiStyle(curve(for: size)))
+        let scaled = ceiling.map { metrics.scaledFont(for: base, maximumPointSize: $0) }
+            ?? metrics.scaledFont(for: base)
+        return Font(scaled)
+    }
+
+    private static func uiWeight(_ weight: Font.Weight) -> UIFont.Weight {
+        switch weight {
+        case .ultraLight: .ultraLight
+        case .thin: .thin
+        case .light: .light
+        case .regular: .regular
+        case .medium: .medium
+        case .semibold: .semibold
+        case .bold: .bold
+        case .heavy: .heavy
+        case .black: .black
+        default: .regular
+        }
+    }
+
+    private static func uiStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
+        switch style {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .body: .body
+        case .callout: .callout
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        @unknown default: .body
+        }
     }
 
     /// The small uppercase section labels the system uses everywhere.
@@ -70,6 +137,14 @@ extension View {
             .tracking(0.96)
             .textCase(.uppercase)
             .foregroundStyle(Theme.neutral700)
+    }
+
+    /// Display type scales, but only two steps. A 40pt headline at the
+    /// largest accessibility size would fill the screen on its own and push
+    /// what you came to do off the bottom; the text you have to *read* —
+    /// questions, options, status, answers — carries no cap at all.
+    func displayType() -> some View {
+        self.dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     /// A full-width ink rule, the system's main structural device.
@@ -97,6 +172,9 @@ struct PrimaryBlock: ButtonStyle {
         configuration.label
             .font(Font2.body(16, weight: .semibold))
             .foregroundStyle(Theme.bg)
+            // Padding inside the minimum height, so the block keeps its 52pt
+            // at the default text size and grows past it at the large ones.
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: height)
             .padding(.horizontal, 16)
             .background(configuration.isPressed ? Theme.accentDeep : Theme.accent)
@@ -112,6 +190,7 @@ struct SecondaryBlock: ButtonStyle {
         configuration.label
             .font(Font2.body(16, weight: .semibold))
             .foregroundStyle(Theme.ink)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: height)
             .padding(.horizontal, 16)
             .background(configuration.isPressed ? Theme.neutral300 : Theme.bg)

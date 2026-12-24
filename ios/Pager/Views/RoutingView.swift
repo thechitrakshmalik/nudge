@@ -13,6 +13,8 @@ struct RoutingView: View {
     @State private var status: RouteStatus?
     @State private var failed: String?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
@@ -60,14 +62,25 @@ struct RoutingView: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            // Same reflow as the card: the agent's name is an identifier,
+            // and breaking it mid-word to make room for two chips is worse
+            // than putting the chips on the next line.
+            let heading = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+            heading {
                 Text(question.agent)
                     .font(Font2.mono(14, weight: .bold))
                     .foregroundStyle(Theme.accentDeep)
-                Spacer()
-                if let tag = question.tag { Tag(text: tag, kind: .outline) }
-                Tag(text: question.age, kind: .neutral)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if !typeSize.isAccessibilitySize { Spacer() }
+                HStack(spacing: 8) {
+                    if let tag = question.tag { Tag(text: tag, kind: .outline) }
+                    Tag(text: question.age, kind: .neutral)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(question.question)
                 .font(Font2.heading(22))
@@ -105,26 +118,37 @@ private struct StopRow: View {
     let stop: RouteStop
     let tag: String?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(String(format: "%02d", stop.position))
                 .font(Font2.mono(14, weight: .bold))
                 .foregroundStyle(stop.isCurrent ? Theme.ink : Theme.neutral700)
-                .frame(width: 28, alignment: .leading)
+                .fixedSize()
+                .frame(minWidth: 28, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(stop.name)
                     .font(Font2.body(16, weight: stop.isCurrent ? .bold : .semibold))
                     .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(stop.summary(tag: tag))
                     .font(Font2.body(13))
                     .foregroundStyle(stop.isCurrent ? Theme.neutral800 : Theme.neutral700)
                     .fixedSize(horizontal: false, vertical: true)
+
+                // The status chip never wraps, so at large text sizes it takes
+                // the row and leaves the name one letter per line. Under the
+                // name it costs a line and stays readable.
+                if typeSize.isAccessibilitySize { statusTag.padding(.top, 4) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: 8)
-
-            statusTag
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 8)
+                statusTag
+            }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)

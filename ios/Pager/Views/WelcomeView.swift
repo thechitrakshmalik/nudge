@@ -5,6 +5,11 @@ struct WelcomeView: View {
 
     @State private var name = ""
     @State private var invite = ""
+
+    // A plain minWidth isn't enough beside a button style that already asks
+    // for maxWidth: .infinity — the two just split the row. The width has to
+    // scale on its own instead.
+    @ScaledMetric(relativeTo: .callout) private var joinWidth: CGFloat = 92
     @FocusState private var focused: Field?
 
     private enum Field { case name, invite }
@@ -38,11 +43,12 @@ struct WelcomeView: View {
             Text("NUDGE")
                 .font(Font2.heading(22))
                 .tracking(-0.44)
+                .displayType()
             Spacer()
             // Read from the bundle: the hardcoded "v1.0" here disagreed
             // with the version actually being built.
             Text(Bundle.main.shortVersion)
-                .font(Font2.mono(12))
+                .font(Font2.mono(12, max: 15))
                 .foregroundStyle(Theme.neutral700)
         }
         .padding(.horizontal, 24)
@@ -68,6 +74,7 @@ struct WelcomeView: View {
                     .lineSpacing(-6)
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
+                    .displayType()
 
                 Text("Nudge routes your agents' questions to whoever on the team can answer them, and records who did.")
                     .font(Font2.body(16))
@@ -83,7 +90,8 @@ struct WelcomeView: View {
                     .textInputAutocapitalization(.words)
                     .focused($focused, equals: .name)
                     .padding(.horizontal, 16)
-                    .frame(height: 52)
+                    .padding(.vertical, 14)
+                    .frame(minHeight: 52)
                     .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
 
                 Button {
@@ -103,7 +111,7 @@ struct WelcomeView: View {
                 // single ink box divided by a rule rather than two controls.
                 HStack(spacing: 0) {
                     TextField("Invite code", text: $invite)
-                        .font(Font2.mono(16, weight: .semibold))
+                        .font(Font2.mono(16, weight: .semibold, max: 22))
                         .tracking(1.6)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
@@ -125,13 +133,19 @@ struct WelcomeView: View {
                         Task { await model.joinTeam(name: name, inviteCode: invite) }
                     }
                     .buttonStyle(SecondaryBlock(height: 48, bordered: false))
-                    .frame(width: 92)
+                    // Capped: past this the button starts eating the field
+                    // it sits beside, and the code becomes unreadable — which
+                    // is the one thing this row exists to show.
+                    .frame(width: min(joinWidth, 140))
                     .disabled(invite.count < 4 || model.busy)
                     .opacity(invite.count < 4 ? 0.4 : 1)
                 }
-                // Without a fixed height this row absorbs the leftover
-                // vertical space and grows into a tall empty box.
-                .frame(height: 48)
+                // A minimum alone is not enough: the row is still flexible,
+                // so the VStack hands it the leftover vertical space and it
+                // becomes a tall empty box. fixedSize pins it to its ideal
+                // height, which is 48 until the text size pushes it past.
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 48)
                 .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }
 
                 if let error = model.joinError {
