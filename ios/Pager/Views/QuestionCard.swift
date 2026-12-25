@@ -125,6 +125,13 @@ struct QuestionCard: View {
             TextField("Your answer goes straight to the agent", text: $draft, axis: .vertical)
                 .font(Font2.body(16))
                 .lineLimit(2...4)
+                // Answers here are full of words no dictionary has — grep,
+                // staging, a branch name, a container id. Left on,
+                // autocorrect turns "grep" into "grip" and the agent runs
+                // the wrong thing. Smart punctuation is handled on the way
+                // out, in PlainText, because the lock screen's field is
+                // iOS's own and takes no settings from us.
+                .autocorrectionDisabled()
                 .focused($typing)
                 .padding(12)
                 .overlay { Rectangle().stroke(Theme.ink, lineWidth: Theme.rule) }

@@ -169,11 +169,14 @@ actor PagerAPI {
 
     private struct AnswerBody: Encodable { let answer: String }
 
+    /// Every answer leaves through here — the card, the reply field and the
+    /// lock screen alike — which is why the smart-punctuation fix lives at
+    /// this line rather than on any one text field.
     func answer(_ device: Device, questionId: String, answer: String) async throws {
         _ = try await request(
             "/api/devices/\(device.deviceId)/questions/\(questionId)/answer",
             method: "POST",
-            body: AnswerBody(answer: answer),
+            body: AnswerBody(answer: PlainText.forAgent(answer)),
             device: device
         )
     }

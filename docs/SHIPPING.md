@@ -46,6 +46,8 @@ variable** — the one in Railway is now ignored and can be deleted.
 | Version | 1.0, read from the bundle |
 | Minimum iOS | 26 → 17 |
 | Dynamic Type | every size scales; display type capped; rows reflow |
+| Smart punctuation | answers reach the agent as ASCII, not curly quotes |
+| Screenshots | five at 6.9" (1320x2868), in `docs/screenshots/6.9/` |
 
 ### Dynamic Type, specifically
 
@@ -75,6 +77,38 @@ It now scales:
 At the default text size the result is pixel-identical to the build before
 the change — verified by screenshotting the welcome screen from both builds
 and diffing: zero differing pixels below the status bar.
+
+### Smart punctuation, specifically
+
+The keyboard rewrites what people type. Measured on a device, typing
+
+    Hold -- run 'check --force' and grep "crash rate" first...
+
+put this in the field:
+
+    Hold — run ‘check —force’ and grip “crash rate” first…
+
+Four separate corruptions, and the agent got all of them: curly quotes, an
+ellipsis, `--force` turned into `—force`, and autocorrect changing **grep** to
+**grip**. Any of those breaks a command; the last one breaks it silently and
+plausibly.
+
+Two fixes, because there are two causes:
+
+- `PlainText.forAgent` maps the substituted characters back to the ASCII that
+  was typed, and runs inside `PagerAPI.answer` — the single point every answer
+  passes through, the lock-screen reply included. That one matters most and is
+  the one place no text-field setting can reach, because the lock screen's
+  field belongs to iOS.
+- The in-app reply field sets `.autocorrectionDisabled()`. Answers here are
+  full of words no dictionary has.
+
+The dashes are a judgement call: somebody who meant an em dash now gets `--`.
+That is the right way round for this app — a `--` in a sentence is slightly
+ugly, while `—force` is a broken command.
+
+Verified end to end on the simulator: the same input now arrives at the server
+byte-for-byte as typed, pure ASCII.
 
 ### The minimum-iOS change, specifically
 
@@ -127,14 +161,21 @@ sat for thirteen minutes on the same `codesign` process with no output before
 it was killed. Open Xcode, Product → Archive, and click **Always Allow** when
 the keychain asks, so it stops asking.
 
-### 4. Screenshots
+### 4. Screenshots — done
 
-App Store Connect wants 6.9" (1320×2868), which means the iPhone 17 Pro Max
-simulator. That device has not been granted to this session, so the
-screenshots have to be taken by hand or the device allowed in Desktop's
-simulator panel first. The 6.3" iPhone 17 Pro screens all render correctly and
-are a good guide to which five to use: a question card with two options,
-"Who's been asked", the empty inbox, History, and Profile.
+Five at 6.9" (1320×2868), shot on the iPhone 17 Pro Max simulator against a
+seeded three-timezone team, in `docs/screenshots/6.9/`:
+
+| | |
+|---|---|
+| `1-question.png` | a question card with two options |
+| `2-routing.png` | "Who's been asked", the escalation order |
+| `3-history.png` | five answered questions, with who and how fast |
+| `4-profile.png` | working hours, expertise, invite code |
+| `5-empty.png` | the empty inbox |
+
+The 6.3" set in `docs/screenshots/` is from 11 December and predates the icon,
+accent and Dynamic Type work — reshoot or delete it rather than submitting it.
 
 ### 5. Publish the npm package
 
@@ -168,13 +209,6 @@ Version is still `0.1.0`; bump and publish when you are ready.
 - **Scrolled content passes under the status bar** on the welcome screen, so
   the accent square can sit behind the clock if you push the scroll far enough
   with the keyboard up.
-- **Typed answers get iOS's curly quotes.** `'unknown'` becomes `‘unknown’`
-  on its way to the agent, which matters when the answer lands in a shell
-  command, a filename or a SQL literal. The obvious fix — setting
-  `smartQuotesType` on `UITextField.appearance()` — crashes the app: it is not
-  an appearance-proxy property and UIKit asserts when it applies it. SwiftUI
-  has no per-field switch, so this needs either a `UIViewRepresentable` text
-  field or normalising the string before it is sent.
 - **No rate limit on `POST /api/devices`.** Anyone can create unlimited teams.
   Fine today, not fine at the scale you are aiming for.
 
