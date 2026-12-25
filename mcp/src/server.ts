@@ -1,10 +1,23 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { PagerClient } from "./client.js";
 import { loadConfig } from "./config.js";
+
+/** Read from the package rather than written twice, so it cannot drift. */
+function version(): string {
+  try {
+    const here = fileURLToPath(new URL(".", import.meta.url));
+    const pkg = readFileSync(join(here, "..", "package.json"), "utf8");
+    return (JSON.parse(pkg).version as string) ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
 
 /** Label shown on the phone so the user knows which agent is asking. */
 function agentLabel(): string {
@@ -23,7 +36,7 @@ export async function runServer(): Promise<void> {
   }
 
   const client = new PagerClient(config);
-  const server = new McpServer({ name: "nudge", version: "0.1.0" });
+  const server = new McpServer({ name: "nudge", version: version() });
 
   server.registerTool(
     "ask_human",

@@ -1,6 +1,6 @@
 {
   "name": "agent-nudge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Get nudged on your phone when your AI agent needs a decision. Routes to the teammate who owns the area and is actually awake.",
   "type": "module",
   "license": "MIT",

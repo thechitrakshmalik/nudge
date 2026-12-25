@@ -1,38 +1,40 @@
 # agent-nudge
 
-Get paged on your phone when your AI agent needs a decision — and on a team, page **whoever owns that area and is actually awake**.
+Get nudged on your phone when your AI agent needs a decision — and on a team, ask **whoever owns that area and is actually awake**.
 
-This is the agent-side half of [Pager](https://github.com/thechitrakshmalik/nudge). It gives your agent two tools and talks to a Pager server.
+This is the agent-side half of [Nudge](https://github.com/thechitrakshmalik/nudge). It gives your agent two tools and talks to a Nudge server.
 
-> **You need a Pager server running.** This package is a client. There is no hosted service yet — you run the server yourself from the [main repo](https://github.com/thechitrakshmalik/nudge). Installing this on its own will not do anything.
+> **The iPhone app is not on the App Store yet.** Pairing needs it, so this package is only useful today if you are running the app yourself from the [main repo](https://github.com/thechitrakshmalik/nudge).
 
 ## Setup
 
-Start the server, open it on your phone, create a team, and it shows a pairing code. Then:
+Open the app, create a team, and it shows a pairing code. Then:
 
 ```bash
-npx agent-nudge pair <CODE> --server https://your-pager-server
-claude mcp add pager -- npx -y agent-nudge
+npx agent-nudge pair <CODE>
+claude mcp add nudge -- npx -y agent-nudge
 ```
 
 Or in an MCP config file:
 
 ```json
-{ "mcpServers": { "pager": { "command": "npx", "args": ["-y", "agent-nudge"] } } }
+{ "mcpServers": { "nudge": { "command": "npx", "args": ["-y", "agent-nudge"] } } }
 ```
+
+Pairing talks to the hosted server by default. Self-hosting? Add `--server https://your-server`.
 
 ## Commands
 
 ```
 npx agent-nudge pair <CODE> [--server URL]   Pair with the phone app
-npx agent-nudge test                         Send a real page and wait for it
+npx agent-nudge test                         Send a real nudge and wait for it
 npx agent-nudge status                       Show current pairing
 npx agent-nudge                              Run the MCP server (stdio)
 ```
 
 ## The tools your agent gets
 
-**`ask_human`** — pages a teammate and blocks until answered.
+**`ask_human`** — asks a teammate and blocks until answered.
 
 | Parameter | What it does |
 |---|---|
@@ -50,12 +52,15 @@ Returns the human's answer as tool output. On timeout it returns an error tellin
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `NUDGE_SERVER` | Server URL (`PAGER_SERVER` still honoured) | the hosted server |
-| `PAGER_TOKEN` | Skips pairing (CI, containers) | — |
-| `PAGER_AGENT` | Label shown on the phone | current directory name |
-| `PAGER_CONFIG` | Where pairing credentials live | `~/.pager/config.json` |
+| `NUDGE_SERVER` | Server URL | the hosted server |
+| `NUDGE_TOKEN` | Skips pairing (CI, containers) | — |
+| `NUDGE_AGENT` | Label shown on the phone | current directory name |
+| `NUDGE_CONFIG` | Where pairing credentials live | `~/.nudge/config.json` |
 
-Environment variables win over the config file.
+Environment variables win over the config file. The `PAGER_`-prefixed names
+from before the rename are still honoured, and an existing pairing at
+`~/.pager/config.json` is still read when there is nothing at the new path,
+so the rename does not log you out.
 
 ## License
 
