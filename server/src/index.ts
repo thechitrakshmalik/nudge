@@ -697,20 +697,32 @@ app.get("/api/teams/route-preview", (c) => {
 });
 
 /* ------------------------------------------------------------------ *
- * Static PWA
+ * The site
  * ------------------------------------------------------------------ */
 
-const webDir = resolve(fileURLToPath(new URL("../../web", import.meta.url)));
-const webRoot = relative(process.cwd(), webDir) || ".";
+/* This used to serve `web/`, the pre-rebrand PWA: a second, parallel client
+ * that could create teams and pair agents against this same API, keeping its
+ * own credentials in IndexedDB, dressed in the dark-and-amber design the app
+ * stopped using. Anyone who found the domain met that instead of Nudge — and
+ * anyone reviewing the iPhone app who followed a link here would have been
+ * looking at a different product.
+ *
+ * So the root is a page about Nudge now. The PWA's files are still in `web/`,
+ * unserved: deleting a working client is a decision for later, and pointing
+ * this back at it is one line. */
+const siteDir = resolve(fileURLToPath(new URL("../../site", import.meta.url)));
+const siteRoot = relative(process.cwd(), siteDir) || ".";
 
-// The catch-all below serves the web app's index.html for any unmatched path,
-// which is right for a single-page app and wrong for the API: a client that
-// got a path slightly wrong received 200 and a page of HTML, and reported it
-// as "couldn't read the server's response" rather than "no such endpoint".
+// A client that got an API path slightly wrong used to receive 200 and a page
+// of HTML, and reported it as "couldn't read the server's response" rather
+// than "no such endpoint".
 app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
 
-app.use("/*", serveStatic({ root: webRoot }));
-app.get("/*", serveStatic({ path: `${webRoot}/index.html` }));
+app.use("/*", serveStatic({ root: siteRoot }));
+
+/* No catch-all rewrite to index.html: the site is one page, so a wrong path is
+ * a wrong path and should say so rather than quietly serving the front page. */
+app.notFound((c) => c.text("Not found\n", 404));
 
 setInterval(sweepExpired, 60_000).unref();
 setInterval(() => {

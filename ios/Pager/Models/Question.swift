@@ -68,9 +68,31 @@ struct PairingCode: Decodable, Equatable {
     let expiresAt: Double
     let pairCommand: String?
 
-    var expiresInMinutes: Int {
-        let seconds = expiresAt / 1000 - Date().timeIntervalSince1970
-        return max(1, Int(seconds / 60))
+    /// The moment the server stops accepting this code. After it, `/api/pair`
+    /// answers "invalid or expired code" — so a code shown past this point is
+    /// not merely stale, it is a dead end.
+    var expiry: Date { Date(timeIntervalSince1970: expiresAt / 1000) }
+
+    /// Whole seconds left, floored at zero.
+    ///
+    /// Takes `now` rather than reading the clock so the view can drive it from
+    /// a timeline and the tests can drive it from a fixture.
+    func secondsRemaining(at now: Date = .now) -> Int {
+        max(0, Int(expiry.timeIntervalSince(now)))
+    }
+
+    /// True once the code would be refused.
+    func isExpired(at now: Date = .now) -> Bool {
+        secondsRemaining(at: now) == 0
+    }
+
+    /// Close enough to death that it is worth replacing before anyone types it.
+    ///
+    /// Renewing early costs nothing — somebody typing a code with ten seconds
+    /// left was going to fail anyway — and it means the screen never shows a
+    /// number counting down to zero.
+    func isDying(at now: Date = .now) -> Bool {
+        secondsRemaining(at: now) <= 20
     }
 }
 

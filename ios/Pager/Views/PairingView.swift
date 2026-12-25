@@ -4,6 +4,8 @@ struct PairingView: View {
     let code: PairingCode
     @Environment(AppModel.self) private var model
     @State private var copied = false
+    /// When the code last changed under us, so the screen can say so.
+    @State private var renewedAt: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -39,9 +41,18 @@ struct PairingView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
 
-                Text("Expires in \(code.expiresInMinutes) minutes")
-                    .font(Font2.body(14))
-                    .foregroundStyle(Theme.neutral700)
+                // Ticks, because a frozen "Expires in 4 minutes" is a lie
+                // within a minute of being drawn.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let renewed = renewedAt.map {
+                        context.date.timeIntervalSince($0) < 6
+                    } ?? false
+
+                    Text(renewed ? "New code — the last one expired" : expiryLine(at: context.date))
+                        .font(Font2.body(14))
+                        .foregroundStyle(renewed ? Theme.accentDeep : Theme.neutral700)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.top, 32)
 
@@ -89,9 +100,28 @@ struct PairingView: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: code.code) { _, _ in
+            renewedAt = .now
+            // Whatever they copied a moment ago now carries a code the server
+            // will refuse, so stop telling them it is on the clipboard.
+            copied = false
+        }
     }
 
     private var command: String {
         "\(code.pairCommand ?? "npx agent-nudge") pair \(code.code)"
+    }
+
+    /// What to say under the code, given the clock.
+    ///
+    /// Minutes are floored rather than rounded: telling somebody they have two
+    /// minutes when they have ninety seconds is the wrong way to be wrong about
+    /// an expiry.
+    private func expiryLine(at now: Date) -> String {
+        let seconds = code.secondsRemaining(at: now)
+        if seconds == 0 { return "Getting a new code…" }
+        if seconds <= 60 { return "Expires in \(seconds)s" }
+        let minutes = seconds / 60
+        return "Expires in \(minutes) minute\(minutes == 1 ? "" : "s")"
     }
 }

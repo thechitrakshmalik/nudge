@@ -244,6 +244,24 @@ final class AppModel {
 
     private func pollPairing() async {
         guard let device else { return }
+
+        // A pairing code is good for ten minutes, and this screen is one people
+        // sit on — they open it, go to find their terminal, get pulled into
+        // something else. It used to leave a dead code on screen with no way to
+        // get another but to leave the screen and come back, which nobody would
+        // guess. Anyone reviewing the app would hit the same wall, and "could
+        // not finish setup" is how an App Store submission fails.
+        //
+        // Renewing invalidates the old code, so this never runs while a code is
+        // comfortably alive — only once it is about to stop working anyway.
+        if case .pairing(let shown) = screen, shown.isDying() {
+            if let fresh = try? await PagerAPI.shared.pairingCode(device) {
+                screen = .pairing(fresh)
+            }
+            // A failed renewal keeps the old code up and tries again on the
+            // next tick; three seconds later is soon enough.
+        }
+
         guard let latest = try? await PagerAPI.shared.status(device) else { return }
         status = latest
         if latest.paired { await showInbox() }
@@ -273,9 +291,15 @@ final class AppModel {
     /// Returning to the app: pick up where we left off, and retry if the
     /// last attempt failed.
     func resumeFromForeground() async {
-        if case .error = screen {
+        switch screen {
+        case .error:
             await start()
-        } else {
+        case .pairing:
+            // Most codes die while the app is in the background. Check on the
+            // way back in rather than making someone look at a dead code until
+            // the next poll tick.
+            await pollPairing()
+        default:
             await refresh()
         }
     }

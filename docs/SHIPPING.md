@@ -49,6 +49,9 @@ variable** — the one in Railway is now ignored and can be deleted.
 | Smart punctuation | answers reach the agent as ASCII, not curly quotes |
 | Server | deployed 25 Dec; per-token APNs live in production |
 | Screenshots | five at 6.9" (1320x2868), in `docs/screenshots/6.9/` |
+| MCP package | `agent-nudge@0.2.0` on npm, 26 Dec |
+| Pairing code | renews itself before it dies, and the countdown ticks |
+| Root URL | a page about Nudge, not the pre-rebrand PWA |
 
 ### Dynamic Type, specifically
 
@@ -195,17 +198,66 @@ Version is still `0.1.0`; bump and publish when you are ready.
 - The bundle ID is `com.chitrakshmalik.nudge` and cannot be changed after the
   first submission
 
+### The pairing code, specifically
+
+A pairing code is good for ten minutes (`PAIRING_TTL_MS`), and `/api/pair`
+enforces it: past the deadline it answers `{"error":"invalid or expired
+code"}`. The screen fetched one code when it opened and then never touched it
+again, so the countdown froze at whatever it said on arrival and the code
+itself quietly stopped working. The only way out was to leave the screen and
+come back, which nobody would guess.
+
+This is the screen somebody sits on while they go and find their terminal, so
+it was reliably reachable — and an App Store reviewer who pauses on it hits
+the same wall, where "could not complete setup" is how a submission gets
+rejected.
+
+Three changes:
+
+| | |
+|---|---|
+| `PairingCode` | `secondsRemaining(at:)`, `isExpired(at:)`, `isDying(at:)` replace an `expiresInMinutes` that was floored at 1, so it could never reach zero and said "1 minutes" |
+| `AppModel.pollPairing` | the existing 3-second poll now replaces the code once it has 20 seconds or less left; `resumeFromForeground` checks immediately, since most codes die while the app is away |
+| `PairingView` | a `TimelineView` ticks the countdown, switching to seconds under a minute, and says "New code — the last one expired" for six seconds after a swap. Copying resets too: whatever is on the clipboard now carries a code the server will refuse |
+
+Renewal invalidates the old code, so it never runs while one is comfortably
+alive — only once it is about to stop working anyway. Somebody typing a code
+with ten seconds left was going to fail either way.
+
+Verified on the simulator against a local server with the TTL shortened to 75
+seconds (in the build output only, never in `server/src`): the countdown ran
+`1 minute` → `46s`, the code swapped itself twice unattended, and backgrounding
+the app for 95 seconds — long enough that `curl` confirmed the server refused
+the code on screen — then returning showed a fresh code and the note. The
+renewed code paired successfully and the app moved to the inbox.
+
+### The root URL, specifically
+
+`server/src/index.ts` served `web/` at `/`, with a catch-all that returned its
+`index.html` for every unmatched path. That is the pre-rebrand PWA: a second,
+parallel client that can create teams and pair agents against the same API,
+holding its own credentials in IndexedDB, in the dark-and-amber design the app
+stopped using two rebrands ago.
+
+It now serves `site/` — one page about Nudge, in the app's own paper, ink and
+accent, set in Archivo subset to 10.7 kB a face from the TTFs already in the
+repo under the OFL. It says plainly that the iPhone app is not on the App
+Store yet, because pairing needs it.
+
+The catch-all is gone too: the site is one page, so a wrong path gets a plain
+404 rather than the front page dressed as a success. `/app.js`, `/sw.js`,
+`/manifest.json` and the old icons all 404 now — which also means the old
+service worker unregisters itself the next time a browser that has it checks
+for an update.
+
+`web/` is untouched on disk, and pointing the server back at it is one line.
+
 ## Known, not fixed
 
-- **The root URL serves the old web app.** `https://nudge-production-…` shows
-  the pre-native PWA, in the dark/amber design from before the rebrand, with
-  its own IndexedDB credentials. It works, but it is the first thing anyone
-  who finds the domain sees. Either make it a landing page or stop serving it.
-- **The web PWA icons are still the old mark** (`web/icon-*.png`, dark tile,
-  amber light). `server/scripts/gen-icons.js` draws a different shape from the
-  current signal lamp entirely.
-- **The pairing code does not refresh when it expires.** After ten minutes the
-  screen still shows a dead code; you have to leave and come back.
+- **`web/` is still in the repo, unserved.** The old PWA's files, icons and
+  service worker are all still there. Nothing routes to them now, so they are
+  dead weight rather than a hazard — but deleting them is a decision nobody
+  has made yet.
 - **"Expires in 29:48" on the routing screen is frozen** — it is computed once
   when the sheet opens rather than ticking.
 - **Scrolled content passes under the status bar** on the welcome screen, so
