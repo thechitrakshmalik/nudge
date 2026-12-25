@@ -47,6 +47,7 @@ variable** — the one in Railway is now ignored and can be deleted.
 | Minimum iOS | 26 → 17 |
 | Dynamic Type | every size scales; display type capped; rows reflow |
 | Smart punctuation | answers reach the agent as ASCII, not curly quotes |
+| Server | deployed 25 Dec; per-token APNs live in production |
 | Screenshots | five at 6.9" (1320x2868), in `docs/screenshots/6.9/` |
 
 ### Dynamic Type, specifically
@@ -127,21 +128,22 @@ To revert: set `IPHONEOS_DEPLOYMENT_TARGET` back to `26.0` in both targets.
 
 ## Left to do
 
-### 1. Deploy the server — nothing else works until this lands
+### 1. Deploy the server — done, 25 December
 
-The server fixes are committed and pushed but **not deployed**. Production is
-still running the old build, which is fine today (every token out there is a
-sandbox token) and broken the moment you ship.
+Deployment `ad499718`, online and serving. Confirmed from outside rather
+than taken on trust:
 
-```bash
-cd /Users/chitrakshmalik/Claude/pager && railway up --detach
-```
+| probe | before | after |
+|---|---|---|
+| `POST /api/devices/test/apns-token` | `200`, the web app's HTML | `401 {"error":"unauthorized"}` — the route exists |
+| any unknown `/api` path | `200`, the web app's HTML | `404 {"error":"not found"}` |
+| `/api/health` | `{"ok":true}` | `{"ok":true}` |
 
-Then confirm, and delete the now-ignored variable:
+The volume came through untouched, so no team or history was lost.
 
-```bash
-curl -s https://nudge-production-80eca261.up.railway.app/api/health
-```
+**One thing still worth doing:** `APNS_ENV` is still set in Railway and is
+now ignored — the environment travels with each token instead. Delete it so
+nobody later believes it does something.
 
 ### 2. Verify the notification content extension on your phone
 
