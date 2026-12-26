@@ -49,8 +49,26 @@
 			</array>
 		</dict>
 		<dict>
-			<!-- The questions agents ask and the answers people give, plus the
-			     timezone and working hours routing runs on. -->
+			<!-- Answers are typed by the person, so they are user content, not
+			     "other data". The free-text reply in particular is whatever
+			     they chose to write. Declared separately from the routing
+			     fields below, because Apple's nutrition label shows these
+			     under different headings and the App Store Connect answers
+			     have to agree with this file. -->
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeOtherUserContent</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<!-- Timezone, working hours and expertise tags — what routing
+			     runs on. Not content; settings. -->
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeOtherDataTypes</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>

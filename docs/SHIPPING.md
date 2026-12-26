@@ -137,6 +137,35 @@ To revert: set `IPHONEOS_DEPLOYMENT_TARGET` back to `26.0` in both targets.
 
 ## Left to do
 
+### 0. Account deletion — blocks submission
+
+**Guideline 5.1.1(v): an app that supports account creation must offer
+account deletion inside the app.** Nudge creates an account — a name, a user
+and a team on the server, with that name attached to every question the
+person has answered — and there is no way to remove any of it. Not in the
+app: no sign-out, no leave-team, no delete. Not on the server either: there
+is no endpoint for it.
+
+This is checked by a human who goes looking for the button, and it is one of
+the most consistently enforced rules Apple has. It is not a risk, it is a
+rejection, and it is the only thing left that needs code rather than typing.
+
+Roughly what it needs:
+
+- `DELETE /api/devices/:id` — remove the device, its APNs tokens, the user,
+  and the user's answers; delete the team too when its last member leaves,
+  along with its pairing codes and agent token, so no orphan team keeps a
+  live token.
+- A destructive row in the profile sheet, with a confirmation that says what
+  goes and that it cannot be undone.
+- Clear `DeviceStore`, drop the Keychain item and return to `.welcome`.
+- Decide what happens to questions already answered. Dropping the name but
+  keeping the record is usually the honest answer, since the agent's history
+  is the other half of the product — but that is a product decision, not a
+  technical one, and it should be made deliberately rather than by whatever
+  the first implementation happens to do.
+
+
 ### 1. Deploy the server — done, 25 December
 
 Deployment `ad499718`, online and serving. Confirmed from outside rather
