@@ -77,7 +77,9 @@ struct RoutingView: View {
                 if !typeSize.isAccessibilitySize { Spacer() }
                 HStack(spacing: 8) {
                     if let tag = question.tag { Tag(text: tag, kind: .outline) }
-                    Tag(text: question.age, kind: .neutral)
+                    TimelineView(.periodic(from: .now, by: 15)) { _ in
+                        Tag(text: question.age, kind: .neutral)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,9 +89,14 @@ struct RoutingView: View {
                 .tracking(-0.33)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(expiryLine)
-                .font(Font2.body(14, weight: .medium))
-                .foregroundStyle(Theme.neutral700)
+            // Ticks, like the one on the pairing screen. A countdown that is
+            // drawn once and then sits still is worse than no countdown: it
+            // reads as live, and it quietly becomes wrong within a second.
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(expiryLine(at: context.date))
+                    .font(Font2.body(14, weight: .medium))
+                    .foregroundStyle(Theme.neutral700)
+            }
         }
         .padding(.horizontal, 24)
         .padding(.top, 20)
@@ -97,8 +104,8 @@ struct RoutingView: View {
         .overlay(alignment: .bottom) { InkRule(weight: Theme.hairline, color: Theme.divider) }
     }
 
-    private var expiryLine: String {
-        let remaining = Int((question.expiresAt / 1000) - Date().timeIntervalSince1970)
+    private func expiryLine(at now: Date) -> String {
+        let remaining = Int((question.expiresAt / 1000) - now.timeIntervalSince1970)
         guard remaining > 0 else { return "Expired · the agent has stopped waiting" }
         let minutes = remaining / 60
         let seconds = remaining % 60
