@@ -189,7 +189,22 @@ Fourteen checks against a real database, plus the flow on the simulator:
 | Legacy database migrates | question, answer and indexes intact |
 | App flow end to end | returns to welcome; server rows all zero |
 
-### 1. Deploy the server — done, 25 December
+### 1. Deploy the server — redeployed twice on 26 December
+
+Account deletion and the hardening above went out together, then the
+dependency bump. The migration that reshapes `questions.device_id` ran
+against the real database on the first of those. Before it did, the volume
+was copied out whole — the main `.db` file was only 4 kB with a 1.4 MB
+unflushed write-ahead log beside it, so copying the `.db` alone would have
+captured almost nothing. The copy was restored locally and checked
+(`integrity_check` ok, 9 teams / 11 users / 12 questions) before anything was
+deployed, and the migration was rehearsed against it. Production afterwards:
+same counts, `device_id` now `SET NULL`, integrity ok, zero padded names.
+
+Backup: `~/.nudge/backups/raw-20261226-200655.b64` — base64 of a tarball of
+all three volume files. Outside the repo; it holds real user data.
+
+### 1a. Deploy the server — done, 25 December
 
 Deployment `ad499718`, online and serving. Confirmed from outside rather
 than taken on trust:
@@ -293,11 +308,41 @@ up on install, with no restart.
 login-keychain authorization dialog that nobody was watching for; with someone
 at the screen to clear it, the headless build runs clean and needs no GUI.
 
+Rebuilt on 26 December at 20.25, after account deletion and the countdown
+fix, because the earlier archives predate both. **Use the 20.25 one** — the
+three before it in that folder are stale.
+
 | | |
 |---|---|
-| Archive | `~/Library/Developer/Xcode/Archives/2026-12-26/Nudge 2026-12-26 14.54.xcarchive` |
-| Uploadable build | `build/Nudge-1.0-build1.ipa` — 986 kB, gitignored |
+| Archive | `~/Library/Developer/Xcode/Archives/2026-12-26/Nudge 2026-12-26 20.25.xcarchive` |
+| Uploadable build | `build/Nudge-1.0-build1.ipa` — 1,033 kB, gitignored |
 | Version | 1.0 (build 1), minimum iOS 17.0 |
+
+Verified inside the exported `.ipa` rather than assumed from the build log:
+
+| check | result |
+|---|---|
+| App signed | `Apple Distribution: Chitraksh Malik (QP26WL6GCC)` |
+| Extension signed | same identity |
+| `aps-environment` | `production` |
+| Time-sensitive entitlement | present |
+| `UserNotificationsUI` linked into the appex | yes — the bug that blanked the panel |
+| Profile | `iOS Team Store Provisioning Profile: com.chitrakshmalik.nudge` |
+| `codesign --verify --deep --strict` | valid |
+| Delete screen compiled in | `"Delete your account?"`, `"cannot be undone"` found |
+| Countdown fix compiled in | `"the agent has stopped waiting"` found |
+| dSYMs | 2 |
+
+Two strings looked missing at first — `"Delete account"` (14 bytes) and
+`"Deleting…"` (11 bytes). Swift stores strings of 15 UTF-8 bytes or fewer
+inline in code rather than in `__cstring`, so `strings` cannot see them; every
+literal that was found is over that length and every one that was not is
+under it. Worth writing down, because "the button label is missing from the
+binary" is an alarming thing to read and a wrong thing to conclude.
+
+**If App Store Connect rejects the upload** saying build 1 already exists,
+nothing was uploaded before, so it will not — but if it does, bump
+`CURRENT_PROJECT_VERSION` to 2 and archive again. The version itself stays 1.0.
 
 **The archive is signed `Apple Development` and carries `aps-environment:
 development`. That is not a defect, and it is worth knowing why before it
