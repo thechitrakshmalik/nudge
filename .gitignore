@@ -9,3 +9,6 @@ dist/
 
 # Xcode per-user UI state: churns on every window move, means nothing to anyone else.
 xcuserdata/
+
+# Exported app builds (uploadable, but not source)
+build/

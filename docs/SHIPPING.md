@@ -52,6 +52,12 @@ variable** — the one in Railway is now ignored and can be deleted.
 | MCP package | `agent-nudge@0.2.0` on npm, 26 Dec |
 | Pairing code | renews itself before it dies, and the countdown ticks |
 | Root URL | a page about Nudge, not the pre-rebrand PWA |
+| `APNS_ENV` | deleted from Railway, 26 Dec; nothing reads it |
+| Archive | 1.0 (build 1), exported store-signed, 26 Dec |
+| Time-sensitive | entitlement added; notifications now buzz through Focus |
+| Lock-screen panel | `UserNotificationsUI` linked; the options finally draw |
+| Answered notifications | clear themselves, from the panel and from the app |
+| Pairing screen | no longer evicts an already-paired team after 3s |
 
 ### Dynamic Type, specifically
 
@@ -148,23 +154,114 @@ The volume came through untouched, so no team or history was lost.
 now ignored — the environment travels with each token instead. Delete it so
 nobody later believes it does something.
 
-### 2. Verify the notification content extension on your phone
+### 2. The lock screen — tested on hardware, 26 December
 
-It has been built, embedded and signed, and the code has been fixed twice
-since — but it has never actually been seen on a lock screen. This is the one
-thing no simulator can prove: content extensions need a real APNs push.
+Tested at last on an iPhone 16 Pro Max, against production. It did not work.
+**Four bugs, all of which would have shipped**, and three of which no build,
+test or review would ever have caught, because not one of them produces an
+error, a warning, a crash or a single line of log output.
 
-The check: install, send a two-option question, lock the phone, and confirm
-the notification expands to show the real option titles rather than a plain
-banner.
+**Notifications never buzzed.** `dispatch.ts` sends every question as
+`interruption-level: time-sensitive` — the whole promise of the product, a
+blocked agent reaching you through Focus and Do Not Disturb. But an app must
+*declare* that it may do this, and `Pager.entitlements` did not. iOS does not
+reject the push or complain; it silently demotes the notification to an
+ordinary one. Questions arrived in silence and waited to be noticed, which is
+the one thing Nudge exists not to do. Fixed by adding
+`com.apple.developer.usernotifications.time-sensitive`. Apple's provisioning
+granted the capability without any portal work.
 
-### 3. Make the archive from Xcode, not the command line
+**The panel drew nothing.** Long-pressing a notification opened an empty box.
+`NudgeContent` never linked `UserNotificationsUI.framework` — the framework
+that defines `UNNotificationContentExtension`, the protocol the extension's
+whole existence rests on. The file imports the module, so it compiles
+perfectly; Swift's autolinking simply never emitted the load command, and
+nothing checks. The result is an extension iOS will not register at all:
 
-`xcodebuild archive` hangs. Codesigning the device build blocks on a
-login-keychain authorization dialog, which no headless build can clear — it
-sat for thirteen minutes on the same `codesign` process with no output before
-it was killed. Open Xcode, Product → Archive, and click **Always Allow** when
-the keychain asks, so it stops asking.
+| | |
+|---|---|
+| Before | no `Loaded extension` line for `com.chitrakshmalik.nudge.content` |
+| After | `Loaded extension com.chitrakshmalik.nudge.content for categories [ PAGER_QUESTION, PAGER_1, PAGER_2 ]` |
+
+That line comes from SpringBoard's own log and is the thing to check if this
+ever regresses — `otool -L` on the `.appex` is the other. **This was missing
+from the Release build too**, so it was never a debug-only artifact; the first
+theory, that Xcode's debug-dylib split was hiding the principal class, was
+wrong and was abandoned when the release binary turned out to contain the
+class perfectly well.
+
+A detail worth keeping: the panel is built when the notification is
+*expanded*, not when it arrives. Installing the fixed extension repaired
+notifications already sitting on the phone — the same notification that had
+been blank twelve minutes earlier drew both options. Same payload, same
+notification, only the binary changed, which is as clean a proof of cause as
+this kind of bug allows.
+
+**Answered questions stayed on the lock screen.** The panel asked iOS to
+remove the notification by *question id* — an identifier that means something
+to the server and nothing to iOS, which files each delivered notification
+under an identifier APNs assigns on arrival. The call matched nothing and
+failed silently. Fixed by keeping `notification.request.identifier`.
+
+**And answering in the app cleared nothing at all** — that code did not exist.
+Answer a question on the card, lock the phone, and it was still on the lock
+screen asking, with buttons that would answer a closed question.
+`PushService.clearDelivered(questionId:)` now searches the delivered list for
+notifications carrying that question and removes them by their real
+identifiers; both answer paths call it, including the escalation case where
+the question has moved to someone else.
+
+#### The verification record
+
+Every line below was observed on the physical phone against production, not
+inferred:
+
+| | |
+|---|---|
+| Buzzed through a locked phone | yes, marked TIME SENSITIVE |
+| Panel showed the question | yes |
+| Panel showed the real option titles | yes |
+| Tapping an option sent the answer | server: `status: answered`, `answer: Hold` |
+| Notification cleared after answering there | yes |
+| Answering in the app cleared it too | yes, server: `answer: Expand now` |
+
+#### Why the simulator could not finish the job
+
+It reproduced the blank panel and proved the fix at the log level, but it
+could not show the panel: its lock screen ignores taps with no Face ID
+enrolled, and banners dismiss faster than a synthesised long-press lands.
+SpringBoard also caches the extension list at launch — after installing a
+fixed build it kept serving the old answer until
+`launchctl stop com.apple.SpringBoard`. A real device picked the new extension
+up on install, with no restart.
+
+### 3. The archive — done, 26 December
+
+`xcodebuild archive` does not hang after all. The thirteen-minute stall was a
+login-keychain authorization dialog that nobody was watching for; with someone
+at the screen to clear it, the headless build runs clean and needs no GUI.
+
+| | |
+|---|---|
+| Archive | `~/Library/Developer/Xcode/Archives/2026-12-26/Nudge 2026-12-26 14.54.xcarchive` |
+| Uploadable build | `build/Nudge-1.0-build1.ipa` — 986 kB, gitignored |
+| Version | 1.0 (build 1), minimum iOS 17.0 |
+
+**The archive is signed `Apple Development` and carries `aps-environment:
+development`. That is not a defect, and it is worth knowing why before it
+causes a panic.** Distribution signing happens at *export*, not at archive
+time. `xcodebuild -exportArchive` with `method: app-store-connect` re-signs
+the app *and* the extension as `Apple Distribution: Chitraksh Malik
+(QP26WL6GCC)`, embeds an `iOS Team Store Provisioning Profile`, and rewrites
+`aps-environment` to `production`. All three were verified on the exported
+`.ipa` itself rather than inferred from the archive — including that
+`NudgeContent.appex` is distribution-signed too, which matters because an
+unsigned or mis-signed extension is rejected at upload rather than at build.
+
+`-allowProvisioningUpdates` created the distribution certificate. It is
+cloud-managed, so it does *not* appear in `security find-identity`, which
+still lists only the development certificate. Do not read that absence as a
+missing certificate — check the signature on the `.ipa`.
 
 ### 4. Screenshots — done
 
@@ -182,11 +279,17 @@ seeded three-timezone team, in `docs/screenshots/6.9/`:
 The 6.3" set in `docs/screenshots/` is from 11 December and predates the icon,
 accent and Dynamic Type work — reshoot or delete it rather than submitting it.
 
-### 5. Publish the npm package
+### 5. Publish the npm package — done, 26 December
 
-`mcp/` has branding fixes (`claude mcp add nudge`, the MCP server reports
-itself as `nudge`, the setup advice no longer describes the old web app).
-Version is still `0.1.0`; bump and publish when you are ready.
+`agent-nudge@0.2.0` is on npm. Verified past the registry: a clean-project
+install pulls 0.2.0, and `dist/cli.js` completes an MCP handshake reporting
+`serverInfo.name: nudge`, `version: 0.2.0`.
+
+Note that the registry metadata and the CDN tarball propagate at different
+speeds — roughly three minutes and seven. A `404` on the tarball shortly after
+a successful `PUT 202` is propagation, not a failed publish. Check
+`~/.npm/_logs/` before republishing, and pass `--prefer-online` to defeat the
+stale local packument cache.
 
 ### 6. App Store Connect
 
@@ -253,6 +356,10 @@ for an update.
 `web/` is untouched on disk, and pointing the server back at it is one line.
 
 ## Known, not fixed
+
+- A name typed with a trailing space is stored and shown with it — the test
+  team is `"Chitraksh "`. It reaches agents that way too, in `assignedTo` and
+  `answeredBy`. Trim on the server, where every client benefits at once.
 
 - **`web/` is still in the repo, unserved.** The old PWA's files, icons and
   service worker are all still there. Nothing routes to them now, so they are

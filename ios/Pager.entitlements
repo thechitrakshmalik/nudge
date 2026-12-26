@@ -9,6 +9,15 @@
 	<!-- Declares the app's own default group explicitly so the notification
 	     content extension can read the same Keychain items. Same group as
 	     before, so nothing already stored becomes unreadable. -->
+	<!-- The server sends every question as `interruption-level:
+	     time-sensitive`, which is the whole promise of the product: a blocked
+	     agent reaches you through Focus and Do Not Disturb. iOS does not
+	     error when an app asks for that without declaring it — it silently
+	     demotes the notification to an ordinary one, which arrives in
+	     silence and waits to be noticed. Without this key the product's
+	     central claim quietly did not hold. -->
+	<key>com.apple.developer.usernotifications.time-sensitive</key>
+	<true/>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)com.chitrakshmalik.nudge</string>

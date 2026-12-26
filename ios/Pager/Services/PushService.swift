@@ -60,6 +60,26 @@ final class PushService: NSObject {
             .setNotificationCategories(Set([category] + variants))
     }
 
+    /// Clear any delivered notification still asking a question that has
+    /// now been answered.
+    ///
+    /// The notification cannot be looked up by question id: iOS files it
+    /// under an identifier APNs assigned on arrival, and the question id
+    /// lives only inside the payload. So the delivered list is searched for
+    /// the ones carrying this question and removed by their real identifiers.
+    ///
+    /// Without this, answering inside the app left the lock-screen
+    /// notification in place, still asking, with buttons that would answer a
+    /// question that is already closed.
+    func clearDelivered(questionId: String) async {
+        let center = UNUserNotificationCenter.current()
+        let identifiers = await center.deliveredNotifications()
+            .filter { ($0.request.content.userInfo["questionId"] as? String) == questionId }
+            .map(\.request.identifier)
+        guard !identifiers.isEmpty else { return }
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
     @discardableResult
     func requestAuthorization() async -> Bool {
         do {

@@ -28,6 +28,13 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
     private let statusLabel = UILabel()
 
     private var questionId: String?
+    /// The identifier iOS filed this notification under, which is not the
+    /// question id. `questionId` comes from our own payload and means
+    /// something only to the server; the delivered notification is keyed by
+    /// an identifier APNs assigned on arrival. Asking to remove the former
+    /// matches nothing, fails silently, and leaves an answered question
+    /// sitting on the lock screen as though it still needed a decision.
+    private var requestIdentifier: String?
     private var answering = false
     /// The exact strings the agent offered, by button tag. The answer sent
     /// is this, never the button's rendered title — a title can be
@@ -82,6 +89,7 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         }
 
         let info = notification.request.content.userInfo
+        requestIdentifier = notification.request.identifier
         questionId = info["questionId"] as? String
         options = (info["options"] as? [String]) ?? []
 
@@ -210,9 +218,9 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
     }
 
     private func dismissSoon() {
-        if let questionId {
+        if let requestIdentifier {
             UNUserNotificationCenter.current()
-                .removeDeliveredNotifications(withIdentifiers: [questionId])
+                .removeDeliveredNotifications(withIdentifiers: [requestIdentifier])
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             self?.extensionContext?.dismissNotificationContentExtension()

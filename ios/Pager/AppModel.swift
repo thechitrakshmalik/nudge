@@ -29,6 +29,16 @@ final class AppModel {
     private var pollTask: Task<Void, Never>?
     private var pendingToken: String?
 
+    /// Whether the team already had an agent when the pairing screen opened.
+    ///
+    /// `paired` describes the *team*, not the code on screen: the server sets
+    /// it the first time any agent pairs and it is true forever after. So
+    /// advancing to the inbox the moment it reads true worked exactly once —
+    /// the first pairing. Every visit after that, including every "Pair
+    /// another agent", was evicted by the first poll tick three seconds in,
+    /// before the code could be read, let alone typed into a terminal.
+    private var pairedWhenPairingOpened = false
+
     private let inboxInterval: Duration = .seconds(5)
     private let pairingInterval: Duration = .seconds(3)
 
@@ -107,6 +117,7 @@ final class AppModel {
             device, questionId: questionId, answer: value
         )
         questions.removeAll { $0.id == questionId }
+        await PushService.shared.clearDelivered(questionId: questionId)
     }
 
     // MARK: - Lifecycle
@@ -238,6 +249,10 @@ final class AppModel {
     func showPairing() async throws {
         guard let device else { throw PagerError.notRegistered }
         let code = try await PagerAPI.shared.pairingCode(device)
+        // Read before the screen appears, so the poll can tell a first pairing
+        // — where landing in the inbox is the reward — from adding a second
+        // machine, where it is an eviction.
+        pairedWhenPairingOpened = status?.paired ?? false
         screen = .pairing(code)
         startPolling(interval: pairingInterval, tick: pollPairing)
     }
@@ -264,7 +279,11 @@ final class AppModel {
 
         guard let latest = try? await PagerAPI.shared.status(device) else { return }
         status = latest
-        if latest.paired { await showInbox() }
+        // Only a first pairing leaves on its own. A team that was already
+        // paired holds the code until "Done" is tapped, because `paired` is
+        // true from the instant this screen opens and would otherwise bounce
+        // it straight back.
+        if latest.paired && !pairedWhenPairingOpened { await showInbox() }
     }
 
     // MARK: - Inbox
@@ -333,10 +352,13 @@ final class AppModel {
                 answer: value
             )
             questions.removeAll { $0.id == question.id }
+            await PushService.shared.clearDelivered(questionId: question.id)
         } catch PagerError.notAssignedToYou {
             // It escalated while this card was on screen. Drop it rather than
-            // leaving a button that can never work.
+            // leaving a button that can never work. The notification goes too:
+            // it is now someone else's question.
             questions.removeAll { $0.id == question.id }
+            await PushService.shared.clearDelivered(questionId: question.id)
         } catch {
             // Leave the card in place — a failed answer that silently vanished
             // would be worse than one the user can retry.
