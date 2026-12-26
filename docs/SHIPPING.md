@@ -409,21 +409,61 @@ for an update.
 
 ## Known, not fixed
 
-- A name typed with a trailing space is stored and shown with it — the test
-  team is `"Chitraksh "`. It reaches agents that way too, in `assignedTo` and
-  `answeredBy`. Trim on the server, where every client benefits at once.
-
 - **`web/` is still in the repo, unserved.** The old PWA's files, icons and
   service worker are all still there. Nothing routes to them now, so they are
   dead weight rather than a hazard — but deleting them is a decision nobody
   has made yet.
-- **"Expires in 29:48" on the routing screen is frozen** — it is computed once
-  when the sheet opens rather than ticking.
-- **Scrolled content passes under the status bar** on the welcome screen, so
-  the accent square can sit behind the clock if you push the scroll far enough
-  with the keyboard up.
-- **No rate limit on `POST /api/devices`.** Anyone can create unlimited teams.
-  Fine today, not fine at the scale you are aiming for.
+- **The rate limiter is per-process and in memory.** `railway.json` pins the
+  service to `numReplicas: 1`, which is what makes that correct. A second
+  replica would silently give each its own counters and multiply every limit
+  by the replica count. If this ever scales out, the limiter has to be
+  replaced with a shared store, not tuned.
+- **`X-Real-IP` is taken on trust.** Behind Railway the socket address is the
+  proxy's, so the header is the only thing distinguishing callers, and a
+  caller can send it themselves. The paired global limits are what stop a
+  forged header from being a free pass; see the measurement below.
+- **The iOS 17.0 deployment target has never run on iOS 17 or 18.** Only the
+  iOS 26.5 runtime is installed locally. The target builds, but "builds" and
+  "works there" are different claims.
+
+## Fixed on 26 December, after the first hardware test
+
+- **A name typed with a trailing space** was stored and handed out that way in
+  `assignedTo` and `answeredBy`. `cleanName()` in `index.ts` now trims on both
+  sides of the 60-character cut — the slice itself could land on a space — and
+  `db.ts` repairs rows saved before the trim existed. Verified against a copy
+  of the production database: `[Chitraksh ]` became `[Chitraksh]`.
+- **"Expires in 29:48" on the routing screen was frozen.** Computed once when
+  the sheet opened. Now wrapped in `TimelineView(.periodic(by: 1))`, matching
+  what `PairingView` already did. The age tag beside it was frozen the same
+  way and is fixed with the 15-second cadence `QuestionCard` uses.
+- **A deleted account's name still came back from the route endpoint.** This
+  one mattered: the delete screen promises the name comes off the answers, and
+  it did come off `answeredBy` — but every question freezes a copy of the route
+  into `route_plan` when it is asked, and the route endpoint was reading the
+  name out of that frozen copy. So the promise held everywhere except one
+  endpoint. The read path now prefers the live row, and deletion rewrites the
+  stored plans, so the name is gone from disk and not merely from the replies.
+  `server/scripts/e2e-delete.js` covers both.
+- **No rate limit on the two unauthenticated endpoints.** `POST /api/devices`
+  made accounts without limit; `POST /api/pair` handed back the team's agent
+  token to anyone holding a live six-character code, with nothing to slow down
+  guessing. Both now go through `ratelimit.ts`.
+- **`POST /api/devices/:id/subscription` chose a host the server would call.**
+  It stored any `endpoint` string, and `push.ts` later sent a request to it —
+  so any account holder could point the server at anything reachable from the
+  container. Now requires `https:` and caps the lengths. Never exploited:
+  production holds zero push subscriptions.
+- **A request body of literal `null` returned 500.** It parses without error,
+  so the `.catch` never fired and the first field read threw.
+- **No body size limit.** Every JSON handler read the whole body before
+  validating anything, including the two unauthenticated ones. Capped at 16 KB.
+
+### Scrolled content under the status bar: withdrawn, not fixed
+
+The bullet was stale. `4b0a1b2`, "Pin the welcome masthead", fixed this seven
+minutes after the bullet was written; the masthead has had its own background
+and sat outside the ScrollView ever since. Nothing to change.
 
 ## Testing against a real team
 

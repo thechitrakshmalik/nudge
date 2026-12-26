@@ -4,6 +4,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { fileURLToPath } from "node:url";
 import { relative, resolve } from "node:path";
 
@@ -12,6 +13,7 @@ import type { DeviceRow, QuestionRow, TeamRow, UserRow } from "./db.js";
 import { createQuestion, escalateDue } from "./dispatch.js";
 import { apiToken, pairingCode, safeEqual, secret, uuid } from "./ids.js";
 import { vapidPublicKey } from "./push.js";
+import { rateLimit, sweepRateLimits } from "./ratelimit.js";
 import { buildRoute, isAwake } from "./routing.js";
 import { signal, waitFor } from "./waiters.js";
 
@@ -22,7 +24,28 @@ const DEFAULT_TIMEOUT_S = 900;
 const MAX_TIMEOUT_S = 3600;
 const LONG_POLL_MS = 25_000;
 
+/**
+ * What a question's route calls somebody who has deleted their account.
+ *
+ * Used in two places that must agree: the stored route plan, which is
+ * scrubbed on deletion, and the route endpoint, which prefers the live
+ * users row. One constant so they cannot drift apart.
+ */
+const FORMER_MEMBER = "Former teammate";
+
 const app = new Hono();
+
+// Every JSON handler below reads the whole body before it validates
+// anything, so without a ceiling an unauthenticated caller can make the
+// server hold whatever it cares to send. Nothing this API accepts comes
+// close to 16 KB; the largest field is a 2000-character question.
+app.use(
+  "/api/*",
+  bodyLimit({
+    maxSize: 16 * 1024,
+    onError: (c) => c.json({ error: "body too large" }, 413),
+  }),
+);
 
 /* ------------------------------------------------------------------ *
  * Auth
@@ -32,6 +55,20 @@ interface Session {
   device: DeviceRow;
   user: UserRow;
   team: TeamRow;
+}
+
+/**
+ * Tidy a name someone typed, or fall back.
+ *
+ * Trimmed on both sides of the cut, not just before it: a 70-character
+ * name sliced at 60 can land on a space, which is how a stored name ends
+ * up with a trailing space that then shows in `assignedTo` and
+ * `answeredBy` for good. The type check is here because a non-string
+ * `name` in the body used to reach `.trim()` and answer 500.
+ */
+function cleanName(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  return value.trim().slice(0, 60).trim() || fallback;
 }
 
 /** Phone-side auth: device id in the path, secret in a header. */
@@ -159,51 +196,60 @@ app.get("/api/vapid-public-key", (c) => c.json({ key: vapidPublicKey() }));
  * Registration — a solo user is simply a team of one
  * ------------------------------------------------------------------ */
 
-app.post("/api/devices", async (c) => {
-  const body = await c.req
-    .json<{ name?: string; inviteCode?: string; timezone?: string }>()
-    .catch(() => ({}) as { name?: string; inviteCode?: string; timezone?: string });
+app.post(
+  "/api/devices",
+  // Makes a team, a user and a device, with nothing to prove first.
+  rateLimit({ bucket: "devices", perIp: 20, global: 200, windowMs: 60 * 60 * 1000 }),
+  async (c) => {
+    type Body = { name?: string; inviteCode?: string; timezone?: string };
+    // A body of literal `null` parses without error, so the catch below
+    // never fires on it and every field read after this would throw. The
+    // `??` is what turns that 500 into a plain account with a default
+    // name, which is what a missing body already did.
+    const body =
+      (await c.req.json<Body>().catch(() => null)) ?? ({} as Body);
 
-  const now = Date.now();
-  const deviceName = (body.name ?? "My phone").trim().slice(0, 60) || "My phone";
-  const timezone = (body.timezone ?? "UTC").slice(0, 60);
-  const invite = body.inviteCode?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const now = Date.now();
+    const deviceName = cleanName(body.name, "My phone");
+    const timezone = cleanName(body.timezone, "UTC");
+    const invite = body.inviteCode?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-  let team: TeamRow;
+    let team: TeamRow;
 
-  if (invite) {
-    const found = db
-      .prepare(`SELECT * FROM teams WHERE invite_code = ?`)
-      .get(invite) as TeamRow | undefined;
-    if (!found) return c.json({ error: "unknown invite code" }, 404);
-    team = found;
-  } else {
-    const teamId = uuid();
+    if (invite) {
+      const found = db
+        .prepare(`SELECT * FROM teams WHERE invite_code = ?`)
+        .get(invite) as TeamRow | undefined;
+      if (!found) return c.json({ error: "unknown invite code" }, 404);
+      team = found;
+    } else {
+      const teamId = uuid();
+      db.prepare(
+        `INSERT INTO teams (id, name, token, invite_code, created_at)
+         VALUES (?, ?, NULL, ?, ?)`,
+      ).run(teamId, "My team", unusedCode(8, inviteCodeTaken), now);
+      team = db.prepare(`SELECT * FROM teams WHERE id = ?`).get(teamId) as TeamRow;
+    }
+
+    const userId = uuid();
     db.prepare(
-      `INSERT INTO teams (id, name, token, invite_code, created_at)
-       VALUES (?, ?, NULL, ?, ?)`,
-    ).run(teamId, "My team", unusedCode(8, inviteCodeTaken), now);
-    team = db.prepare(`SELECT * FROM teams WHERE id = ?`).get(teamId) as TeamRow;
-  }
+      `INSERT INTO users (id, team_id, name, timezone, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(userId, team.id, deviceName, timezone, now);
 
-  const userId = uuid();
-  db.prepare(
-    `INSERT INTO users (id, team_id, name, timezone, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
-  ).run(userId, team.id, deviceName, timezone, now);
+    const deviceId = uuid();
+    const deviceSecret = secret();
+    db.prepare(
+      `INSERT INTO devices (id, secret, token, name, user_id, created_at)
+       VALUES (?, ?, NULL, ?, ?, ?)`,
+    ).run(deviceId, deviceSecret, deviceName, userId, now);
 
-  const deviceId = uuid();
-  const deviceSecret = secret();
-  db.prepare(
-    `INSERT INTO devices (id, secret, token, name, user_id, created_at)
-     VALUES (?, ?, NULL, ?, ?, ?)`,
-  ).run(deviceId, deviceSecret, deviceName, userId, now);
-
-  return c.json(
-    { deviceId, deviceSecret, name: deviceName, teamId: team.id },
-    201,
-  );
-});
+    return c.json(
+      { deviceId, deviceSecret, name: deviceName, teamId: team.id },
+      201,
+    );
+  },
+);
 
 app.get("/api/devices/:id", (c) => {
   const session = authDevice(c);
@@ -259,8 +305,8 @@ app.patch("/api/devices/:id/profile", async (c) => {
     `UPDATE users SET name = ?, timezone = ?, hours_start = ?, hours_end = ?
      WHERE id = ?`,
   ).run(
-    (body.name ?? session.user.name).trim().slice(0, 60) || session.user.name,
-    (body.timezone ?? session.user.timezone).slice(0, 60),
+    cleanName(body.name, session.user.name),
+    cleanName(body.timezone, session.user.timezone),
     hour(body.hoursStart, session.user.hours_start),
     hour(body.hoursEnd, session.user.hours_end),
     session.user.id,
@@ -319,6 +365,42 @@ app.delete("/api/devices/:id", (c) => {
         WHERE status = 'pending' AND assigned_user_id = ?`,
     ).run(userId);
 
+    // Every question froze a copy of the route into `route_plan` when it
+    // was asked, names included. Dropping the users row does not touch
+    // that copy, so without this the name would stay on disk in every
+    // question this person was ever a stop on. The read path already
+    // prefers the live row, but "your name is removed" should be true of
+    // the database and not merely of the API's answers.
+    const planned = db
+      .prepare(
+        `SELECT id, route_plan FROM questions
+          WHERE team_id = ? AND route_plan IS NOT NULL AND route_plan LIKE ?`,
+      )
+      .all(teamId, `%${userId}%`) as { id: string; route_plan: string }[];
+
+    const rewrite = db.prepare(`UPDATE questions SET route_plan = ? WHERE id = ?`);
+    for (const question of planned) {
+      try {
+        const plan = JSON.parse(question.route_plan) as {
+          userId?: string;
+          name?: string;
+        }[];
+        if (!Array.isArray(plan)) continue;
+        let touched = false;
+        for (const stop of plan) {
+          if (stop?.userId === userId && stop.name !== FORMER_MEMBER) {
+            stop.name = FORMER_MEMBER;
+            touched = true;
+          }
+        }
+        if (touched) rewrite.run(JSON.stringify(plan), question.id);
+      } catch {
+        // A plan we cannot parse is a plan we must not rewrite blindly.
+        // Leaving it is the lesser harm: the read path still shows
+        // "Former teammate", so nothing leaks through the API.
+      }
+    }
+
     // Cascades to user_tags, and to this user's devices — and through those to
     // apns_tokens, push_subscriptions and pairing_codes. Questions keep their
     // row and lose only their device pointer, which is provenance.
@@ -373,7 +455,29 @@ app.post("/api/devices/:id/subscription", async (c) => {
     .json<{ endpoint?: string; keys?: { p256dh?: string; auth?: string } }>()
     .catch(() => null);
 
-  if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys.auth) {
+  if (
+    typeof sub?.endpoint !== "string" ||
+    typeof sub.keys?.p256dh !== "string" ||
+    typeof sub.keys.auth !== "string"
+  ) {
+    return c.json({ error: "invalid subscription" }, 400);
+  }
+
+  // push.ts later sends a request to whatever is stored here, so this
+  // field chooses a host the server will call. Unchecked, anyone with an
+  // account could aim it anywhere reachable from the container and use
+  // the server to knock on doors on their behalf. Require HTTPS, and cap
+  // the lengths: these are the only strings the API stored uncapped.
+  let endpoint: URL;
+  try {
+    endpoint = new URL(sub.endpoint);
+  } catch {
+    return c.json({ error: "invalid subscription" }, 400);
+  }
+  if (endpoint.protocol !== "https:" || sub.endpoint.length > 500) {
+    return c.json({ error: "invalid subscription" }, 400);
+  }
+  if (sub.keys.p256dh.length > 200 || sub.keys.auth.length > 200) {
     return c.json({ error: "invalid subscription" }, 400);
   }
 
@@ -507,7 +611,11 @@ app.get("/api/devices/:id/questions/:qid/route", (c) => {
     return {
       position: index + 1,
       userId: candidate.userId,
-      name: candidate.name,
+      // The live row, not the copy frozen into route_plan when the
+      // question was asked. Deleting an account promises the name comes
+      // off the answers; reading the frozen copy handed it straight back
+      // out, so the promise held everywhere except here.
+      name: user?.name ?? FORMER_MEMBER,
       tier: candidate.tier,
       hasTag: candidate.hasTag,
       awake: awakeNow,
@@ -593,48 +701,55 @@ app.get("/api/devices/:id/history", (c) => {
  * Pairing — binds the agent token to the team
  * ------------------------------------------------------------------ */
 
-app.post("/api/pair", async (c) => {
-  const body = await c.req.json<{ code?: string }>().catch(() => null);
-  const code = body?.code?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (!code) return c.json({ error: "code required" }, 400);
+app.post(
+  "/api/pair",
+  // Hands back the team's agent token to anyone holding a live code, so
+  // this is the one worth grinding at. Codes are six characters and last
+  // ten minutes; a ceiling turns guessing from slow into hopeless.
+  rateLimit({ bucket: "pair", perIp: 10, global: 100, windowMs: 10 * 60 * 1000 }),
+  async (c) => {
+    const body = await c.req.json<{ code?: string }>().catch(() => null);
+    const code = body?.code?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!code) return c.json({ error: "code required" }, 400);
 
-  const row = db.prepare(`SELECT * FROM pairing_codes WHERE code = ?`).get(code) as
-    | { code: string; device_id: string; expires_at: number; claimed_at: number | null }
-    | undefined;
+    const row = db.prepare(`SELECT * FROM pairing_codes WHERE code = ?`).get(code) as
+      | { code: string; device_id: string; expires_at: number; claimed_at: number | null }
+      | undefined;
 
-  if (!row || row.claimed_at || row.expires_at < Date.now()) {
-    return c.json({ error: "invalid or expired code" }, 400);
-  }
+    if (!row || row.claimed_at || row.expires_at < Date.now()) {
+      return c.json({ error: "invalid or expired code" }, 400);
+    }
 
-  const device = db
-    .prepare(`SELECT * FROM devices WHERE id = ?`)
-    .get(row.device_id) as DeviceRow | undefined;
-  const user = device?.user_id
-    ? (db.prepare(`SELECT * FROM users WHERE id = ?`).get(device.user_id) as
-        | UserRow
-        | undefined)
-    : undefined;
-  if (!user) return c.json({ error: "device has no owner" }, 400);
+    const device = db
+      .prepare(`SELECT * FROM devices WHERE id = ?`)
+      .get(row.device_id) as DeviceRow | undefined;
+    const user = device?.user_id
+      ? (db.prepare(`SELECT * FROM users WHERE id = ?`).get(device.user_id) as
+          | UserRow
+          | undefined)
+      : undefined;
+    if (!user) return c.json({ error: "device has no owner" }, 400);
 
-  const existing = db
-    .prepare(`SELECT token FROM teams WHERE id = ?`)
-    .get(user.team_id) as { token: string | null };
+    const existing = db
+      .prepare(`SELECT token FROM teams WHERE id = ?`)
+      .get(user.team_id) as { token: string | null };
 
-  // Reuse the team's token so a second agent joins the team rather than
-  // silently locking the first one out.
-  const token = existing.token ?? apiToken();
+    // Reuse the team's token so a second agent joins the team rather than
+    // silently locking the first one out.
+    const token = existing.token ?? apiToken();
 
-  const claim = db.transaction(() => {
-    db.prepare(`UPDATE pairing_codes SET claimed_at = ? WHERE code = ?`).run(
-      Date.now(),
-      code,
-    );
-    db.prepare(`UPDATE teams SET token = ? WHERE id = ?`).run(token, user.team_id);
-  });
-  claim();
+    const claim = db.transaction(() => {
+      db.prepare(`UPDATE pairing_codes SET claimed_at = ? WHERE code = ?`).run(
+        Date.now(),
+        code,
+      );
+      db.prepare(`UPDATE teams SET token = ? WHERE id = ?`).run(token, user.team_id);
+    });
+    claim();
 
-  return c.json({ token, deviceId: row.device_id, teamId: user.team_id });
-});
+    return c.json({ token, deviceId: row.device_id, teamId: user.team_id });
+  },
+);
 
 /* ------------------------------------------------------------------ *
  * Questions (agent side)
@@ -776,6 +891,7 @@ app.use("/*", serveStatic({ root: siteRoot }));
 app.notFound((c) => c.text("Not found\n", 404));
 
 setInterval(sweepExpired, 60_000).unref();
+setInterval(sweepRateLimits, 60_000).unref();
 setInterval(() => {
   escalateDue().catch((err) => console.error("[escalate]", err));
 }, 15_000).unref();

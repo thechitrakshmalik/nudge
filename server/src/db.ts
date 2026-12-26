@@ -200,6 +200,28 @@ if (questionFks.some((fk) => fk.from === "device_id" && fk.on_delete === "CASCAD
   }
 }
 
+/* ------------------------------------------------------------------ *
+ * Repair: names stored before they were trimmed on the way in.
+ *
+ * The write paths trim now, but rows saved before that still carry the
+ * padding, and a padded name is not a cosmetic problem: it is handed out
+ * in `assignedTo` and `answeredBy`, so it reaches every agent that asks
+ * who answered. SQLite's one-argument trim() only strips spaces, hence
+ * the explicit character list — space, tab, newline, carriage return and
+ * a non-breaking space, which is what a phone keyboard can produce.
+ *
+ * Both statements are no-ops once clean, so this runs on every boot
+ * rather than needing a flag to remember it happened.
+ * ------------------------------------------------------------------ */
+
+const PAD = "char(32,9,10,13,160)";
+for (const table of ["users", "devices"]) {
+  db.prepare(
+    `UPDATE ${table} SET name = trim(name, ${PAD})
+      WHERE name <> trim(name, ${PAD})`,
+  ).run();
+}
+
 export interface TeamRow {
   id: string;
   name: string;
