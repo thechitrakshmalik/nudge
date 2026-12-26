@@ -418,10 +418,23 @@ for an update.
   replica would silently give each its own counters and multiply every limit
   by the replica count. If this ever scales out, the limiter has to be
   replaced with a shared store, not tuned.
-- **`X-Real-IP` is taken on trust.** Behind Railway the socket address is the
-  proxy's, so the header is the only thing distinguishing callers, and a
-  caller can send it themselves. The paired global limits are what stop a
-  forged header from being a free pass; see the measurement below.
+- **`X-Real-IP` is trusted, and measurement says that is safe.** Railway's
+  docs name it as the client-IP header but do not say whether a value the
+  caller sends is overwritten, so it was tested against production on
+  26 December rather than assumed:
+
+  | Probe | Result | Means |
+  |---|---|---|
+  | 11 pair attempts, 11 different forged `X-Real-IP` | 429 on the 11th | the forged value did not split the buckets |
+  | one attempt, forged `X-Forwarded-For`, no `X-Real-IP` | 429 | it did not fall through to the forgeable header |
+  | one attempt, forged `X-Real-IP` | 429 | same bucket as unforged traffic |
+  | one attempt from **inside the container** (a genuinely different source IP) | 400 | a real new IP does get a fresh bucket |
+
+  The last row is what rules out the alternative explanation — that the
+  limiter had fallen back to the proxy's socket address and was quietly
+  putting every caller on earth in one bucket. A forged header is ignored; a
+  real address is honoured. The global limits remain as a backstop, but they
+  are not what is carrying this.
 - **The iOS 17.0 deployment target has never run on iOS 17 or 18.** Only the
   iOS 26.5 runtime is installed locally. The target builds, but "builds" and
   "works there" are different claims.
@@ -458,6 +471,37 @@ for an update.
   so the `.catch` never fired and the first field read threw.
 - **No body size limit.** Every JSON handler read the whole body before
   validating anything, including the two unauthenticated ones. Capped at 16 KB.
+
+### Dependencies: 10 advisories to 0
+
+The note that said two zod advisories had no upstream fix was out of date.
+`agent-nudge` declared `zod ^3.24.1`, and the advisory covers every 3.x — the
+fix only exists from 4.6.7, so there was nothing to move to inside the major.
+The MCP SDK now accepts `^3.25 || ^4.0`, which made the move possible:
+
+| | before | after |
+|---|---|---|
+| `mcp` | 10 advisories (2 critical, 4 high) | **0** |
+| `server` + workspace | 2 moderate | **0** |
+
+- `agent-nudge`: `zod` to `^4.6.7`, `@modelcontextprotocol/sdk` to `^1.32.3`.
+  The package touches only `z.string`, `z.array`, `.min`, `.max`, `.optional`
+  and `.describe`, all unchanged across the major, so the upgrade needed no
+  source changes. It builds and the CLI still works.
+- `server`: `@hono/node-server` to `^2.2.0`. This one was a major bump, which
+  is why `npm audit fix` would not take it — the advisory range runs to 2.1.2,
+  so every 1.x and most of 2.x is affected. Taken only after all four suites
+  passed against it, plus the guards above and static serving, including the
+  double-decoded path the advisory is actually about.
+- The last one, a `semver` ReDoS, arrives through
+  `better-sqlite3 → prebuild-install → node-abi`, so it only ever ran at
+  install time, never on a request.
+
+**`npm audit fix --omit=dev` prunes devDependencies from `node_modules`.** It
+removed `typescript` locally and `npm run build` — which is half of Railway's
+build command — stopped working. package.json and the lock were untouched and
+`npm ci` restores it, so the deploy was never at risk, but a plain
+`npm install` is needed afterwards before anything local will build.
 
 ### Scrolled content under the status bar: withdrawn, not fixed
 
