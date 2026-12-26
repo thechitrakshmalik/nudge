@@ -167,6 +167,21 @@ actor PagerAPI {
         return try JSONDecoder().decode(History.self, from: data)
     }
 
+    /// Delete this account on the server: the person, their phone, their
+    /// push tokens and their routing settings.
+    ///
+    /// Answers already given stay with the team, with the name stripped off —
+    /// see the endpoint for why. Nothing is cleared on this device here; the
+    /// caller does that, so a failed request leaves the app still signed in
+    /// rather than stranded with credentials the server still honours.
+    func deleteAccount(_ device: Device) async throws {
+        _ = try await request(
+            "/api/devices/\(device.deviceId)",
+            method: "DELETE",
+            device: device
+        )
+    }
+
     private struct AnswerBody: Encodable { let answer: String }
 
     /// Every answer leaves through here — the card, the reply field and the

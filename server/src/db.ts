@@ -68,7 +68,11 @@ db.exec(`
 
   CREATE TABLE IF NOT EXISTS questions (
     id           TEXT PRIMARY KEY,
-    device_id    TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    -- Nullable, and SET NULL rather than CASCADE: this is provenance, not
+    -- ownership. Every read of a question is by team_id, and deleting an
+    -- account must not erase the team's record of what was decided. The
+    -- migration below brings older databases to the same shape.
+    device_id    TEXT REFERENCES devices(id) ON DELETE SET NULL,
     agent        TEXT NOT NULL DEFAULT 'agent',
     context      TEXT,
     question     TEXT NOT NULL,
@@ -118,6 +122,83 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_users_team ON users(team_id);
   CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
 `);
+
+/* ------------------------------------------------------------------ *
+ * Keep the record when a phone goes away
+ *
+ * `questions.device_id` was declared ON DELETE CASCADE back when a device
+ * was the unit of identity. It is provenance now — every read of a question
+ * is by `team_id`, never by device — but the cascade still meant that
+ * removing a device destroyed every question it had created.
+ *
+ * Account deletion has to remove the person without erasing the team's
+ * record of what was decided, so the constraint becomes ON DELETE SET NULL.
+ * SQLite cannot alter a foreign key in place, so the table is rebuilt once,
+ * guarded by reading the live constraint rather than a version number.
+ * ------------------------------------------------------------------ */
+
+interface ForeignKeyRow {
+  from: string;
+  on_delete: string;
+}
+
+const questionFks = db
+  .prepare(`PRAGMA foreign_key_list(questions)`)
+  .all() as ForeignKeyRow[];
+
+if (questionFks.some((fk) => fk.from === "device_id" && fk.on_delete === "CASCADE")) {
+  const columns = (
+    db.prepare(`PRAGMA table_info(questions)`).all() as { name: string }[]
+  ).map((c) => c.name);
+  const columnList = columns.join(", ");
+
+  // Foreign keys must be off for the swap, and that cannot happen inside a
+  // transaction — so the pragma brackets it rather than sitting within.
+  db.pragma("foreign_keys = OFF");
+  try {
+    db.exec(`
+      BEGIN;
+
+      CREATE TABLE questions_rebuilt (
+        id                   TEXT PRIMARY KEY,
+        device_id            TEXT REFERENCES devices(id) ON DELETE SET NULL,
+        agent                TEXT NOT NULL DEFAULT 'agent',
+        context              TEXT,
+        question             TEXT NOT NULL,
+        options              TEXT NOT NULL,
+        allow_text           INTEGER NOT NULL DEFAULT 1,
+        status               TEXT NOT NULL DEFAULT 'pending',
+        answer               TEXT,
+        created_at           INTEGER NOT NULL,
+        expires_at           INTEGER NOT NULL,
+        answered_at          INTEGER,
+        team_id              TEXT REFERENCES teams(id) ON DELETE CASCADE,
+        tag                  TEXT,
+        assigned_user_id     TEXT,
+        answered_by_user_id  TEXT,
+        escalation_step      INTEGER NOT NULL DEFAULT 0,
+        escalated_at         INTEGER NOT NULL DEFAULT 0,
+        route_plan           TEXT
+      );
+
+      INSERT INTO questions_rebuilt (${columnList})
+        SELECT ${columnList} FROM questions;
+
+      DROP TABLE questions;
+      ALTER TABLE questions_rebuilt RENAME TO questions;
+
+      CREATE INDEX idx_questions_device_status ON questions(device_id, status);
+      CREATE INDEX idx_questions_team_status ON questions(team_id, status);
+
+      COMMIT;
+    `);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  } finally {
+    db.pragma("foreign_keys = ON");
+  }
+}
 
 export interface TeamRow {
   id: string;

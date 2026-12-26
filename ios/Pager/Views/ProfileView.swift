@@ -9,6 +9,7 @@ struct ProfileView: View {
     @State private var edit: ProfileEdit
     @State private var newTag = ""
     @State private var copied = false
+    @State private var confirmingDelete = false
 
     // Widths that have to grow with the text they hold. A minWidth beside a
     // SecondaryBlock — which asks for maxWidth: .infinity — only makes the
@@ -57,11 +58,31 @@ struct ProfileView: View {
                     hours
                     expertise
                     team
+                    dangerZone
                 }
                 .padding(.bottom, 32)
             }
         }
         .background(Theme.bg)
+        .alert("Delete your account?", isPresented: $confirmingDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { deleteAccount() }
+        } message: {
+            Text(deleteWarning)
+        }
+    }
+
+    /// Says what actually happens, including the part people do not expect:
+    /// on a team of one there is nobody left to read the history, so it goes
+    /// with them. Being vague here would be the kind of surprise that is only
+    /// discovered when it is too late to undo.
+    private var deleteWarning: String {
+        let base = "Your name, this phone and your working hours are removed from the server. "
+        let solo = (model.team?.size ?? 1) <= 1
+        let rest = solo
+            ? "You are the only member, so your team and everything it has answered is deleted too."
+            : "Answers you have already given stay with your team, but your name is removed from them."
+        return base + rest + " This cannot be undone."
     }
 
     // MARK: Identity
@@ -366,6 +387,39 @@ struct ProfileView: View {
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
+        }
+    }
+
+    // MARK: Leaving
+
+    private var dangerZone: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Account").sectionLabel()
+
+            Text(deleteWarning)
+                .font(Font2.body(14))
+                .foregroundStyle(Theme.neutral700)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 4)
+
+            Button(model.busy ? "Deleting…" : "Delete account") {
+                confirmingDelete = true
+            }
+            .font(Font2.body(16, weight: .semibold))
+            .foregroundStyle(Theme.accentDeep)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .overlay { Rectangle().stroke(Theme.accentDeep, lineWidth: Theme.rule) }
+            .disabled(model.busy)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+    }
+
+    private func deleteAccount() {
+        Task {
+            // Closing only on success keeps any error visible on this screen
+            // rather than flashing it behind a sheet on its way out.
+            if await model.deleteAccount() { dismiss() }
         }
     }
 

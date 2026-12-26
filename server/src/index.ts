@@ -286,6 +286,57 @@ app.patch("/api/devices/:id/profile", async (c) => {
 });
 
 /** Native iOS registers its APNs device token here. */
+/**
+ * Delete the account behind this device.
+ *
+ * Apple requires this of anything that creates an account (5.1.1(v)), and it
+ * has to mean it: the person's name, their phone, their push tokens, their
+ * pairing codes and their routing settings all go.
+ *
+ * What survives is the team's record of what was decided. `answered_by_user_id`
+ * carries no foreign key, so removing the user leaves the id pointing at
+ * nothing and `userName()` resolves it to null. The question, the answer and
+ * the time it took remain; the name does not. That is deliberate — the
+ * history of what agents were told is half of what this product is, and one
+ * person leaving should not rewrite what the team decided.
+ *
+ * When the last member leaves, the team goes with them, and its questions by
+ * cascade. Nobody is left who could read them, and a team with a live agent
+ * token and no members to answer is worse than no team at all.
+ */
+app.delete("/api/devices/:id", (c) => {
+  const session = authDevice(c);
+  if (!session) return unauthorized(c);
+
+  const { id: teamId } = session.team;
+  const { id: userId } = session.user;
+
+  const teamDeleted = db.transaction(() => {
+    // Anything still waiting on this person can never be answered now. Expire
+    // it rather than leave it pending against somebody who no longer exists.
+    db.prepare(
+      `UPDATE questions SET status = 'expired'
+        WHERE status = 'pending' AND assigned_user_id = ?`,
+    ).run(userId);
+
+    // Cascades to user_tags, and to this user's devices — and through those to
+    // apns_tokens, push_subscriptions and pairing_codes. Questions keep their
+    // row and lose only their device pointer, which is provenance.
+    db.prepare(`DELETE FROM users WHERE id = ?`).run(userId);
+
+    const remaining = db
+      .prepare(`SELECT COUNT(*) AS n FROM users WHERE team_id = ?`)
+      .get(teamId) as { n: number };
+
+    if (remaining.n > 0) return false;
+
+    db.prepare(`DELETE FROM teams WHERE id = ?`).run(teamId);
+    return true;
+  })();
+
+  return c.json({ deleted: true, teamDeleted });
+});
+
 app.post("/api/devices/:id/apns-token", async (c) => {
   const session = authDevice(c);
   if (!session) return unauthorized(c);

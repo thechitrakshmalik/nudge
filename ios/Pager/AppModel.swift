@@ -365,6 +365,47 @@ final class AppModel {
         }
     }
 
+    // MARK: - Account deletion
+
+    /// Delete this account, then forget it on this phone.
+    ///
+    /// Apple requires an in-app route to this for any app that creates an
+    /// account (5.1.1(v)), and Nudge creates one the moment you type a name.
+    ///
+    /// Order matters. The server goes first, and the local credentials are
+    /// cleared only once it has confirmed — a failure the other way round
+    /// would leave an account nobody can reach, still holding a name and
+    /// still being paged, with no way back in to delete it.
+    ///
+    /// Returns false if the server refused, so the screen can say so and the
+    /// person can try again.
+    func deleteAccount() async -> Bool {
+        guard let device else { return false }
+        busy = true
+        defer { busy = false }
+
+        do {
+            try await PagerAPI.shared.deleteAccount(device)
+        } catch PagerError.staleCredentials {
+            // The server has already forgotten this phone. Nothing to delete,
+            // so fall through and clear this side rather than trapping anyone
+            // on an account that no longer exists.
+        } catch {
+            joinError = error.localizedDescription
+            return false
+        }
+
+        stopPolling()
+        DeviceStore.clear()
+        self.device = nil
+        status = nil
+        questions = []
+        answering = []
+        joinError = nil
+        screen = .welcome
+        return true
+    }
+
     // MARK: - Routing visibility and history
 
     private func withAnimationRemoval(_ question: Question) {

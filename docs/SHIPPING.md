@@ -58,6 +58,7 @@ variable** — the one in Railway is now ignored and can be deleted.
 | Lock-screen panel | `UserNotificationsUI` linked; the options finally draw |
 | Answered notifications | clear themselves, from the panel and from the app |
 | Pairing screen | no longer evicts an already-paired team after 3s |
+| Account deletion | in the app, as 5.1.1(v) requires; history kept, name removed |
 
 ### Dynamic Type, specifically
 
@@ -137,34 +138,56 @@ To revert: set `IPHONEOS_DEPLOYMENT_TARGET` back to `26.0` in both targets.
 
 ## Left to do
 
-### 0. Account deletion — blocks submission
+### 0. Account deletion — done, 26 December
 
-**Guideline 5.1.1(v): an app that supports account creation must offer
-account deletion inside the app.** Nudge creates an account — a name, a user
-and a team on the server, with that name attached to every question the
-person has answered — and there is no way to remove any of it. Not in the
-app: no sign-out, no leave-team, no delete. Not on the server either: there
-is no endpoint for it.
+Guideline 5.1.1(v) requires it of anything that creates an account, and Nudge
+creates one the moment you type a name. There was no way to remove it — not
+in the app, not through the API.
 
-This is checked by a human who goes looking for the button, and it is one of
-the most consistently enforced rules Apple has. It is not a risk, it is a
-rejection, and it is the only thing left that needs code rather than typing.
+**What happens now.** `DELETE /api/devices/:id` removes the person, their
+phone, their push tokens, their pairing codes and their routing settings.
+Questions they answered stay with the team, with the name stripped: nothing
+anonymises them explicitly, it falls out of the shape of the data, because
+`answered_by_user_id` carries no foreign key and `userName()` resolves a
+missing user to `null`. The question, the answer and how long it took remain.
+When the last member leaves, the team goes with them and its questions by
+cascade — nobody is left who could read them, and a team with a live agent
+token and no members is worse than no team.
 
-Roughly what it needs:
+**The schema had to change first.** `questions.device_id` was `NOT NULL ...
+ON DELETE CASCADE`, left from when a device was the unit of identity. Deleting
+a phone therefore deleted the questions it had created, which is exactly the
+history this was meant to preserve. Nothing reads questions by device — the
+inbox and the history both read by `team_id` — so the column is now nullable
+and `ON DELETE SET NULL`. SQLite cannot alter a foreign key in place, so
+`db.ts` rebuilds the table once, guarded by reading the live constraint rather
+than a version number, and the base `CREATE TABLE` was brought to the same
+shape so a fresh database never creates-then-rebuilds.
 
-- `DELETE /api/devices/:id` — remove the device, its APNs tokens, the user,
-  and the user's answers; delete the team too when its last member leaves,
-  along with its pairing codes and agent token, so no orphan team keeps a
-  live token.
-- A destructive row in the profile sheet, with a confirmation that says what
-  goes and that it cannot be undone.
-- Clear `DeviceStore`, drop the Keychain item and return to `.welcome`.
-- Decide what happens to questions already answered. Dropping the name but
-  keeping the record is usually the honest answer, since the agent's history
-  is the other half of the product — but that is a product decision, not a
-  technical one, and it should be made deliberately rather than by whatever
-  the first implementation happens to do.
+**Order matters in the app.** The server is called first and the Keychain is
+cleared only after it confirms. The other way round would leave an account
+nobody can reach — still named, still being paged, with no way back in to
+delete it. This is not theoretical: the first run against production returned
+404, because the endpoint was not deployed yet, and the app correctly kept the
+credentials and stayed put.
 
+#### What was checked
+
+Fourteen checks against a real database, plus the flow on the simulator:
+
+| | |
+|---|---|
+| History shows a name before deleting | `Alice` |
+| The question still exists afterwards | yes |
+| Its answer is still there | `Yes` |
+| The name | `null` |
+| Deleted device can still authenticate | no — 401 |
+| Team survives while a member remains | yes |
+| Solo team deleted with its last member | yes |
+| That team's agent token | dead — 401 |
+| Delete with a wrong device secret | refused, account untouched |
+| Legacy database migrates | question, answer and indexes intact |
+| App flow end to end | returns to welcome; server rows all zero |
 
 ### 1. Deploy the server — done, 25 December
 
