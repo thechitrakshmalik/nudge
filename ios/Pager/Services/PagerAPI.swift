@@ -115,15 +115,12 @@ actor PagerAPI {
     }
 
     func registerApnsToken(_ device: Device, token: String) async throws {
-        #if DEBUG
-        let environment = "sandbox"
-        #else
-        let environment = "production"
-        #endif
+        // Read from the signing profile, not from `#if DEBUG`: see
+        // ApnsEnvironment for what the build-type guess cost.
         _ = try await request(
             "/api/devices/\(device.deviceId)/apns-token",
             method: "POST",
-            body: ApnsToken(token: token, environment: environment),
+            body: ApnsToken(token: token, environment: ApnsEnvironment.current),
             device: device
         )
     }

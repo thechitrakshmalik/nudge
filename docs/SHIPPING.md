@@ -171,7 +171,58 @@ delete it. This is not theoretical: the first run against production returned
 404, because the endpoint was not deployed yet, and the app correctly kept the
 credentials and stayed put.
 
-#### What was checked
+#### The push environment was guessed from the build type
+
+Found by breaking it. Installing a **Release** build onto the test iPhone
+killed its notifications, and the cause was one `#if DEBUG` in `PagerAPI`:
+
+```swift
+#if DEBUG
+let environment = "sandbox"
+#else
+let environment = "production"
+#endif
+```
+
+That is a fact about how the app was *built* standing in for a fact about how
+it was *signed*. A Release build signed with a development certificate gets a
+**sandbox** token from Apple and reported itself as **production**. The server
+sent that token to Apple's production gateway, Apple answered `BadDeviceToken`,
+and `tokenIsDead` pruned the row — exactly the failure `apns.ts` had warned
+about in a comment since the beginning. The phone was then unreachable with
+nothing to see: questions came back `delivered: 0` and simply did not arrive.
+
+`ApnsEnvironment.current` now reads `aps-environment` out of
+`embedded.mobileprovision`, which is in the bundle in every configuration,
+App Store builds included, and says what Apple actually issued:
+
+| build | profile | `aps-environment` |
+|---|---|---|
+| Debug, development-signed | `iOS Team Provisioning Profile` | `development` |
+| Release, development-signed | `iOS Team Provisioning Profile` | `development` |
+| the store archive | `iOS Team Store Provisioning Profile` | `production` |
+
+`#if DEBUG` survives only as the fallback for a profile that cannot be read.
+It is a worse answer than the profile, but it is the answer this gave before,
+so falling back to it cannot make anything worse than it already was.
+
+The store build was never affected: built Release *and* signed for
+distribution, so the guess and the truth agreed.
+
+Checked on the device, as an A/B on the configuration that was broken:
+
+| build | reported | result |
+|---|---|---|
+| before the fix, Release dev-signed | `production` | `delivered: 0`, push address pruned, silence |
+| after the fix, Release dev-signed | `sandbox` | `delivered: 1`, buzzed on a locked phone |
+
+The server logs from the failing send had already scrolled past by the time it
+was diagnosed, so Apple's `BadDeviceToken` line was never actually read. The
+mechanism fits every other piece of evidence — the mismatch, the vanished row,
+`delivered: 0`, and the A/B above — but that one line is inference, not
+something seen.
+
+### What was checked
 
 Fourteen checks against a real database, plus the flow on the simulator:
 

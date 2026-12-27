@@ -28,6 +28,13 @@ const TOPIC = process.env.APNS_TOPIC ?? "com.chitrakshmalik.nudge";
  * global switch to forget to flip: sending a production token to the sandbox
  * host returns BadDeviceToken, which we treat as a dead token and delete, so
  * one wrong flag would have quietly unsubscribed every shipped phone.
+ *
+ * That is not hypothetical. On 27 December a Release build signed with a
+ * development certificate reported itself as production while holding a
+ * sandbox token, and this deletion duly unsubscribed the one phone it was
+ * installed on. The app now reads `aps-environment` out of its own signing
+ * profile instead of inferring it from the build configuration, so what it
+ * reports here is what Apple actually issued it.
  */
 export type ApnsEnvironment = "sandbox" | "production";
 
