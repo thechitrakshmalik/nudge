@@ -48,7 +48,7 @@ variable** — the one in Railway is now ignored and can be deleted.
 | Dynamic Type | every size scales; display type capped; rows reflow |
 | Smart punctuation | answers reach the agent as ASCII, not curly quotes |
 | Server | deployed 25 Dec; per-token APNs live in production |
-| Screenshots | five at 6.9" (1320x2868), in `docs/screenshots/6.9/` |
+| Screenshots | five at 1206x2622, in `docs/screenshots/1206x2622/` |
 | MCP package | `agent-nudge@0.2.0` on npm, 26 Dec |
 | Pairing code | renews itself before it dies, and the countdown ticks |
 | Root URL | a page about Nudge, not the pre-rebrand PWA |
@@ -426,6 +426,30 @@ seeded three-timezone team, in `docs/screenshots/6.9/`:
 
 The 6.3" set in `docs/screenshots/` is from 11 December and predates the icon,
 accent and Dynamic Type work — reshoot or delete it rather than submitting it.
+
+### Apple retired the 6.9" screenshot size — 27 December
+
+The five screenshots at 1320x2868 were rejected on upload, all three that
+got as far as a response saying `File dimensions are invalid`. App Store
+Connect no longer has a 6.9" slot at all. The one required iPhone slot is
+now "iPhone with Dynamic Island (medium display)", and it takes exactly
+2556x1179, 1179x2556, 2622x1206 or 1206x2622. Nothing else.
+
+Re-shot at 1206x2622 on the iPhone 17 Pro simulator, whose screen is that
+size to the pixel, against a team seeded by `server/scripts/seed-demo-team.js`
+on a throwaway local server. They live in `docs/screenshots/1206x2622/`.
+Apple confirmed on upload that it will scale this one set to every other
+iPhone size, so there is no second set to keep in step.
+
+The 6.9" set is kept only as a record of what was shot; it cannot be
+submitted. Do not spend time reshooting the older sizes.
+
+Two things worth knowing before reshooting:
+
+| | |
+|---|---|
+| Resolution | `xcrun simctl io <udid> screenshot` gives native pixels; the simulator MCP's own screenshot gives points (721x1568), which is not submittable |
+| Demo data | the seed script's `--ask` leaves questions pending; answering them all with one canned string puts answers against questions that never offered them, which reads as obviously fake in the History screenshot |
 
 ### 5. Publish the npm package — done, 26 December
 

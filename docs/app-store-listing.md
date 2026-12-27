@@ -97,3 +97,25 @@ To test without setting anything up:
 If you would prefer we send questions to a test account from our side,
 contact us and we will trigger them on request while you review.
 ```
+
+## Where this went
+
+Filled into App Store Connect on 27 December. Apple ID **6852748648**,
+bundle `com.chitrakshmalik.nudge`, SKU `nudge-ios-1`.
+
+Set from this file: name, subtitle, promotional text, description,
+keywords and the App Review notes. Also set there, and not in this file:
+
+| | |
+|---|---|
+| Support and marketing URL | `https://nudge-production-80eca261.up.railway.app/` |
+| Privacy policy URL | `https://nudge-production-80eca261.up.railway.app/privacy.html` |
+| Category | Developer Tools, with Productivity second |
+| Copyright | 2026 Chitraksh Malik |
+| Age rating | 4+, calculated; no override |
+| Price | Free, all 175 countries |
+| Release | automatically, once App Review approves |
+| Privacy labels | name, device id, other user content, other data — all App Functionality, all linked, none for tracking |
+
+Still empty, because they are not mine to fill: the App Review contact
+name, phone and email, and the build itself.
