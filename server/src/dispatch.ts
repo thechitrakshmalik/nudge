@@ -67,6 +67,29 @@ function readRoute(question: QuestionRow): Candidate[] {
   }
 }
 
+/**
+ * Is this route stop still somebody who could actually answer?
+ *
+ * A route is frozen into the question when it is asked, so a person who
+ * deletes their account afterwards stays in it. Escalating to them hands
+ * the question to nobody: their phone, their push tokens and their user
+ * row are gone, while the person who was holding it loses it. The
+ * question then sits pending against a user id that resolves to nothing
+ * until it expires, and the agent waits out the whole timeout for an
+ * answer no one was ever asked for.
+ */
+function stillAnswerable(userId: string, teamId: string | null): boolean {
+  // `team_id` arrived as a migration and so is nullable: a question old
+  // enough to predate it has none, and for those the only question worth
+  // asking is whether the user row is still there at all.
+  const row = teamId
+    ? db
+        .prepare(`SELECT 1 AS ok FROM users WHERE id = ? AND team_id = ?`)
+        .get(userId, teamId)
+    : db.prepare(`SELECT 1 AS ok FROM users WHERE id = ?`).get(userId);
+  return row !== undefined;
+}
+
 function reasonFor(candidate: Candidate, tag: string | null): string {
   if (candidate.hasTag && tag) {
     return candidate.awake
@@ -213,7 +236,18 @@ export async function escalateDue(now = Date.now()): Promise<number> {
 
   for (const question of pending) {
     const route = readRoute(question);
-    const nextStep = question.escalation_step + 1;
+
+    // Walk past anybody who has left since the route was built, rather
+    // than paging a stop with nothing behind it. If every remaining stop
+    // has gone, the question stays with whoever holds it now: they are
+    // still here and can still answer, which beats moving it to no one.
+    let nextStep = question.escalation_step + 1;
+    while (
+      nextStep < route.length &&
+      !stillAnswerable(route[nextStep]!.userId, question.team_id)
+    ) {
+      nextStep++;
+    }
     if (nextStep >= route.length) continue; // nobody left to try
 
     if (now - question.escalated_at < stepFor(question, route)) continue;

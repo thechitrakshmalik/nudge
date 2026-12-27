@@ -484,6 +484,150 @@ for an update.
   iOS 26.5 runtime is installed locally. The target builds, but "builds" and
   "works there" are different claims.
 
+## Fixed on 27 December
+
+Four holes found by going back over yesterday's work and actually running the
+probes, rather than reasoning about the code. All four were real.
+
+### Escalation could hand a question to somebody who had left
+
+This one was mine, and it was introduced by shipping account deletion the day
+before. A question freezes its route when it is asked. `DELETE /api/devices/:id`
+expired questions **assigned to** the departing person — but said nothing about
+questions where they merely sat *later* in the route. Escalation walked into
+them anyway:
+
+```
+route order       : ['Ada', 'Grace']
+assigned to       : Ada
+next in route     : Grace  <- deleted
+...
+status            : pending
+escalation_step   : 1
+assigned_user_id  : 18d7191d-056c-44f3-a2f9-7ac779c0ae11
+does that user exist?  NO — assigned to a deleted person
+```
+
+Nobody's phone had it. Ada, who was still there and could have answered, had
+lost it. The agent then waited out the entire timeout for an answer no one had
+been asked for.
+
+`escalateDue` now walks past any stop whose user row is gone, to the next one
+who is still on the team. If every remaining stop has left, the question stays
+with whoever holds it: they are here and can still answer, which beats moving
+it to no one.
+
+`scripts/e2e-escalate.js` is the regression test. It waits for real sweeps
+rather than calling `escalateDue()` directly, because the bug was in what the
+timer did. It needs a server with short steps, so it is not in `npm run test:e2e`:
+
+```
+PORT=8820 PAGER_DB=/tmp/esc.db PAGER_MIN_STEP_MS=1000 PAGER_MAX_STEP_MS=2000 npx tsx src/index.ts
+PAGER_SERVER=http://localhost:8820 npm run test:escalate
+```
+
+It was checked against the broken code before being trusted. On the shipped
+version it fails; the second case prints the handover as a sequence, which is
+the bug in one line:
+
+| | holders, in order |
+|---|---|
+| before | `Bea -> NOBODY -> Zoe` |
+| after | `Bea -> Zoe` |
+
+Watching every holder, rather than sampling at the end, is deliberate: given
+two sweeps the old code also arrived at Zoe eventually. It just parked the
+question on a ghost for a full sweep on the way, and a final-state check calls
+that a pass.
+
+### Six 500s from a field of the wrong type
+
+Handlers read `body.thing?.trim()` straight off the parsed JSON. A number has
+no `.trim`, so the handler threw and the caller got an empty 500 — five of the
+six on `/api/questions`, the endpoint agents talk to and the one least able to
+ask a human what it did wrong.
+
+`badFields()` checks the shape first and answers 400 naming the field. Absent
+and null are still fine: every one of these fields is optional.
+
+| sent | before | now |
+|---|---|---|
+| `/api/pair` `code: 123` | 500 | 400 `code must be a string` |
+| `/api/devices` `inviteCode: 123` | 500 | 400 `inviteCode must be a string` |
+| `/api/questions` `question: 123` | 500 | 400 `question must be a string` |
+| `/api/questions` `options: "nope"` | 500 | 400 `options must be an array of strings` |
+| `/api/questions` `context: {}` | 500 | 400 `context must be a string` |
+| `/api/questions` `agent: 123` | 500 | 400 `agent must be a string` |
+
+Two more of the same kind were found while fixing those and closed with them:
+`tag` on `/api/questions`, and `answer` and `token` on the device endpoints.
+
+### An unreadable timezone made somebody permanently on call
+
+`isAwake` treats a zone it cannot parse as awake, so that a bad value never
+silently stops somebody being paged. The cost was that a typo did the opposite:
+
+```
+timezone "Asia/Kolkata" -> isAwake = false
+timezone "Not/A/Zone"   -> isAwake = true
+```
+
+Routing prefers awake people, so a typo put that person first in every route —
+at three in the morning included, with nothing anywhere saying why. The default
+hours are 09:00–22:00, not always-on, so this was live from the moment an
+account was made.
+
+The fix is at the gate, not in `isAwake`: keep unreadable zones out of the
+column and that fallback goes back to being the safety net it was meant to be.
+The two endpoints treat it differently on purpose:
+
+- `PATCH .../profile` answers **400**. This is a person choosing their own
+  zone, and it decides whether their phone may ring at 3am; a silent
+  substitution is how they would find out the hard way it never took.
+- `POST /api/devices` falls back to **UTC**. Registration is the wrong moment
+  to refuse somebody an account over a timezone, a missing zone has always
+  become UTC, and it can be corrected in settings.
+
+### `POST /api/questions` had no ceiling
+
+Authenticated is not the same as safe. Asking is the thing that makes a phone
+buzz, so a leaked team token was a way to buzz a phone until the person turned
+it off. Now 60 per ten minutes, 600 globally.
+
+Counted per token, not per address — this is the first limit here that is. An
+agent runs wherever it happens to run, and several agents share one team token,
+so the address is noise and the token is the thing worth counting. The limiter
+grew a `keyBy`; the token is hashed before it becomes a map key, so a
+credential is not left sitting in memory to be printed by accident.
+
+| | |
+|---|---|
+| a fresh token, 62 requests | 60 × 201, then 429 |
+| `Retry-After` on the 429 | `600` |
+| another team's token, same moment | 201 |
+
+Rejected requests count towards the limit, which is intended: otherwise a
+malformed flood is free.
+
+### What was checked
+
+All of it against a server on port 8820 with its own database, then the whole
+suite again on a clean one:
+
+| Suite | Result |
+|---|---|
+| `npm test` (routing) | all routing checks passed |
+| `scripts/e2e.js` | 19 checks, all passed |
+| `scripts/e2e-team.js` | 19 checks, all passed |
+| `scripts/e2e-delete.js` | 15 checks, all passed |
+| `scripts/e2e-escalate.js` | 11 checks, all passed (and fails on the old code) |
+| `npx tsc --noEmit -p server` | clean |
+
+Plus a 24-check probe covering all four fixes directly, including that a
+well-formed question, a body of literal `null`, and a real timezone all still
+work — a fix that only makes things stricter is easy to get wrong in the
+direction nobody tests.
+
 ## Fixed on 26 December, after the first hardware test
 
 - **A name typed with a trailing space** was stored and handed out that way in

@@ -10,6 +10,11 @@ import { getConnInfo } from "@hono/node-server/conninfo";
  * any ceiling, so a script could make accounts without end, or grind
  * through codes until one landed.
  *
+ * POST /api/questions is authenticated, which is not the same as being
+ * safe: the whole point of this product is that asking makes somebody's
+ * phone buzz, so a leaked team token with no ceiling is a way to buzz a
+ * phone until the person turns it off. That one is counted per token.
+ *
  * This is a fixed-window counter held in memory. That is the right size
  * for this app: railway.json pins the service to one replica, so there
  * is one process and one map, and a restart clearing the counters costs
@@ -69,10 +74,19 @@ export interface LimitOptions {
   /** Distinguishes one endpoint's counters from another's. */
   bucket: string;
   /** Requests allowed per window from a single apparent caller. */
-  perIp: number;
+  perCaller: number;
   /** Requests allowed per window from everyone together. */
   global: number;
   windowMs: number;
+  /**
+   * What counts as one caller, where the apparent IP is the wrong thing
+   * to count. An agent reaches this API from wherever it happens to run
+   * — a laptop, CI, a container that moves — and several agents share
+   * one team token, so on the agent-facing endpoints the token is the
+   * thing worth counting and the address is noise. Defaults to the
+   * address.
+   */
+  keyBy?: (c: Context) => string;
 }
 
 /**
@@ -85,13 +99,14 @@ export interface LimitOptions {
  */
 export function rateLimit(options: LimitOptions) {
   const scale = Number(process.env.PAGER_RATE_LIMIT_SCALE ?? 1);
-  const perIp = Math.max(1, Math.round(options.perIp * scale));
+  const perCaller = Math.max(1, Math.round(options.perCaller * scale));
   const global = Math.max(1, Math.round(options.global * scale));
+  const identify = options.keyBy ?? clientKey;
 
   return async (c: Context, next: Next) => {
     const now = Date.now();
     const retryAfter =
-      hit(`${options.bucket}:ip:${clientKey(c)}`, perIp, options.windowMs, now) ||
+      hit(`${options.bucket}:who:${identify(c)}`, perCaller, options.windowMs, now) ||
       hit(`${options.bucket}:all`, global, options.windowMs, now);
 
     if (retryAfter > 0) {

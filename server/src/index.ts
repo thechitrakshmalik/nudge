@@ -5,6 +5,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { relative, resolve } from "node:path";
 
@@ -158,6 +159,78 @@ function localTimeIn(timezone: string): string | null {
   }
 }
 
+/** The shapes a JSON field is allowed to arrive in. */
+type FieldShape = "string" | "string[]";
+
+/**
+ * Which of these fields are present but the wrong type.
+ *
+ * Handlers below read `body.thing?.trim()` straight off the parsed JSON.
+ * A number has no `.trim`, so the handler threw and the caller got a
+ * bare 500 — worst of all on `/api/questions`, the endpoint agents talk
+ * to and the one least able to ask a human what it did wrong. Checking
+ * the shape first turns that into a 400 naming the field.
+ *
+ * Absent and null are not errors: every one of these fields is optional,
+ * and leaving one out has always meant "use the default".
+ */
+function badFields(body: unknown, shapes: Record<string, FieldShape>): string[] {
+  const record = (body ?? {}) as Record<string, unknown>;
+  const problems: string[] = [];
+
+  for (const [field, shape] of Object.entries(shapes)) {
+    const value = record[field];
+    if (value === undefined || value === null) continue;
+
+    const ok =
+      shape === "string"
+        ? typeof value === "string"
+        : Array.isArray(value) && value.every((v) => typeof v === "string");
+
+    if (!ok) {
+      problems.push(
+        `${field} must be ${shape === "string" ? "a string" : "an array of strings"}`,
+      );
+    }
+  }
+
+  return problems;
+}
+
+/**
+ * Is this a timezone the runtime can actually read a clock in?
+ *
+ * Quiet hours are the only reason a zone is stored, and `isAwake` treats
+ * one it cannot parse as awake, so that a bad value never silently stops
+ * somebody being paged. The cost of that choice is that a typo makes a
+ * person permanently on call: they look awake at every hour, routing
+ * prefers awake people, so they are paged first — at three in the
+ * morning included, with nothing anywhere saying why. The fix belongs
+ * here at the gate rather than in `isAwake`: keep unreadable zones out
+ * of the column, and that fallback stays the safety net it was meant to
+ * be instead of a trap.
+ */
+function knownTimezone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A short, stable stand-in for this request's bearer token.
+ *
+ * The limiter keeps its keys for the length of the window, and a bearer
+ * token is a credential; a hash counts the same callers together without
+ * holding the secret itself anywhere it could be printed by accident.
+ */
+function callerToken(c: Context): string {
+  const header = c.req.header("authorization") ?? "";
+  return createHash("sha256").update(header).digest("hex").slice(0, 16);
+}
+
 function userName(id: string | null): string | null {
   if (!id) return null;
   const row = db.prepare(`SELECT name FROM users WHERE id = ?`).get(id) as
@@ -199,7 +272,12 @@ app.get("/api/vapid-public-key", (c) => c.json({ key: vapidPublicKey() }));
 app.post(
   "/api/devices",
   // Makes a team, a user and a device, with nothing to prove first.
-  rateLimit({ bucket: "devices", perIp: 20, global: 200, windowMs: 60 * 60 * 1000 }),
+  rateLimit({
+    bucket: "devices",
+    perCaller: 20,
+    global: 200,
+    windowMs: 60 * 60 * 1000,
+  }),
   async (c) => {
     type Body = { name?: string; inviteCode?: string; timezone?: string };
     // A body of literal `null` parses without error, so the catch below
@@ -209,9 +287,24 @@ app.post(
     const body =
       (await c.req.json<Body>().catch(() => null)) ?? ({} as Body);
 
+    const problems = badFields(body, {
+      name: "string",
+      inviteCode: "string",
+      timezone: "string",
+    });
+    if (problems.length) return c.json({ error: problems.join("; ") }, 400);
+
     const now = Date.now();
     const deviceName = cleanName(body.name, "My phone");
-    const timezone = cleanName(body.timezone, "UTC");
+
+    // Registration is the wrong moment to refuse somebody an account
+    // over a timezone. A missing zone has always become UTC, which is
+    // also the column's default, so an unreadable one becomes UTC too
+    // and can be corrected in settings — unlike a zone nobody can read,
+    // which would quietly put this person first in every route.
+    const asked = cleanName(body.timezone, "UTC");
+    const timezone = knownTimezone(asked) ? asked : "UTC";
+
     const invite = body.inviteCode?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
 
     let team: TeamRow;
@@ -296,6 +389,23 @@ app.patch("/api/devices/:id/profile", async (c) => {
     .catch(() => null);
   if (!body) return c.json({ error: "invalid body" }, 400);
 
+  const problems = badFields(body, {
+    name: "string",
+    timezone: "string",
+    tags: "string[]",
+  });
+  if (problems.length) return c.json({ error: problems.join("; ") }, 400);
+
+  // Unlike registration, this is a person choosing their own zone. Say
+  // so rather than quietly storing something else: this field is what
+  // decides whether their phone is allowed to ring at three in the
+  // morning, and a silent substitution is how they would find out the
+  // hard way that it was never set.
+  const timezone = cleanName(body.timezone, session.user.timezone);
+  if (!knownTimezone(timezone)) {
+    return c.json({ error: "timezone is not a zone this server can read" }, 400);
+  }
+
   const hour = (value: unknown, fallback: number) => {
     const n = Number(value);
     return Number.isInteger(n) && n >= 0 && n <= 23 ? n : fallback;
@@ -306,7 +416,7 @@ app.patch("/api/devices/:id/profile", async (c) => {
      WHERE id = ?`,
   ).run(
     cleanName(body.name, session.user.name),
-    cleanName(body.timezone, session.user.timezone),
+    timezone,
     hour(body.hoursStart, session.user.hours_start),
     hour(body.hoursEnd, session.user.hours_end),
     session.user.id,
@@ -427,6 +537,9 @@ app.post("/api/devices/:id/apns-token", async (c) => {
     .json<{ token?: string; environment?: string }>()
     .catch(() => null);
 
+  const problems = badFields(body, { token: "string", environment: "string" });
+  if (problems.length) return c.json({ error: problems.join("; ") }, 400);
+
   const token = body?.token?.trim();
   // APNs tokens are lowercase hex; reject anything else rather than storing
   // junk that will only fail at send time.
@@ -545,6 +658,10 @@ app.post("/api/devices/:id/questions/:qid/answer", async (c) => {
 
   const qid = c.req.param("qid");
   const body = await c.req.json<{ answer?: string }>().catch(() => null);
+
+  const problems = badFields(body, { answer: "string" });
+  if (problems.length) return c.json({ error: problems.join("; ") }, 400);
+
   const answer = body?.answer?.trim();
   if (!answer) return c.json({ error: "answer required" }, 400);
 
@@ -706,9 +823,18 @@ app.post(
   // Hands back the team's agent token to anyone holding a live code, so
   // this is the one worth grinding at. Codes are six characters and last
   // ten minutes; a ceiling turns guessing from slow into hopeless.
-  rateLimit({ bucket: "pair", perIp: 10, global: 100, windowMs: 10 * 60 * 1000 }),
+  rateLimit({
+    bucket: "pair",
+    perCaller: 10,
+    global: 100,
+    windowMs: 10 * 60 * 1000,
+  }),
   async (c) => {
     const body = await c.req.json<{ code?: string }>().catch(() => null);
+
+    const problems = badFields(body, { code: "string" });
+    if (problems.length) return c.json({ error: problems.join("; ") }, 400);
+
     const code = body?.code?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (!code) return c.json({ error: "code required" }, 400);
 
@@ -755,60 +881,85 @@ app.post(
  * Questions (agent side)
  * ------------------------------------------------------------------ */
 
-app.post("/api/questions", async (c) => {
-  const team = authTeam(c);
-  if (!team) return unauthorized(c);
+app.post(
+  "/api/questions",
+  // Asking is the thing that makes a phone buzz, so a token with no
+  // ceiling on it is a way to buzz somebody's phone until they turn the
+  // phone off. Counted per token rather than per address: an agent runs
+  // wherever it happens to run, and several agents share one token.
+  // Sixty in ten minutes is far more than a person can answer and far
+  // less than a loop.
+  rateLimit({
+    bucket: "questions",
+    perCaller: 60,
+    global: 600,
+    windowMs: 10 * 60 * 1000,
+    keyBy: callerToken,
+  }),
+  async (c) => {
+    const team = authTeam(c);
+    if (!team) return unauthorized(c);
 
-  const body = await c.req
-    .json<{
-      question?: string;
-      options?: string[];
-      agent?: string;
-      context?: string;
-      tag?: string;
-      timeoutSeconds?: number;
-    }>()
-    .catch(() => null);
+    const body = await c.req
+      .json<{
+        question?: string;
+        options?: string[];
+        agent?: string;
+        context?: string;
+        tag?: string;
+        timeoutSeconds?: number;
+      }>()
+      .catch(() => null);
 
-  const question = body?.question?.trim();
-  if (!question) return c.json({ error: "question required" }, 400);
+    const problems = badFields(body, {
+      question: "string",
+      options: "string[]",
+      agent: "string",
+      context: "string",
+      tag: "string",
+    });
+    if (problems.length) return c.json({ error: problems.join("; ") }, 400);
 
-  const timeoutSeconds = Math.min(
-    Math.max(Number(body?.timeoutSeconds) || DEFAULT_TIMEOUT_S, 30),
-    MAX_TIMEOUT_S,
-  );
+    const question = body?.question?.trim();
+    if (!question) return c.json({ error: "question required" }, 400);
 
-  // Questions are team-scoped now; the device column records which phone's
-  // pairing created the agent token, for provenance only.
-  const anyDevice = db
-    .prepare(
-      `SELECT d.id FROM devices d
-       JOIN users u ON u.id = d.user_id
-       WHERE u.team_id = ? LIMIT 1`,
-    )
-    .get(team.id) as { id: string } | undefined;
-  if (!anyDevice) return c.json({ error: "team has no devices" }, 400);
+    const timeoutSeconds = Math.min(
+      Math.max(Number(body?.timeoutSeconds) || DEFAULT_TIMEOUT_S, 30),
+      MAX_TIMEOUT_S,
+    );
 
-  const { id, delivered, route } = await createQuestion(team, anyDevice.id, {
-    question,
-    options: body?.options,
-    context: body?.context,
-    agent: body?.agent,
-    tag: body?.tag,
-    timeoutSeconds,
-  });
+    // Questions are team-scoped now; the device column records which phone's
+    // pairing created the agent token, for provenance only.
+    const anyDevice = db
+      .prepare(
+        `SELECT d.id FROM devices d
+         JOIN users u ON u.id = d.user_id
+         WHERE u.team_id = ? LIMIT 1`,
+      )
+      .get(team.id) as { id: string } | undefined;
+    if (!anyDevice) return c.json({ error: "team has no devices" }, 400);
 
-  return c.json(
-    {
-      id,
-      delivered,
-      expiresAt: Date.now() + timeoutSeconds * 1000,
-      routedTo: route[0]?.name ?? null,
-      routeLength: route.length,
-    },
-    201,
-  );
-});
+    const { id, delivered, route } = await createQuestion(team, anyDevice.id, {
+      question,
+      options: body?.options,
+      context: body?.context,
+      agent: body?.agent,
+      tag: body?.tag,
+      timeoutSeconds,
+    });
+
+    return c.json(
+      {
+        id,
+        delivered,
+        expiresAt: Date.now() + timeoutSeconds * 1000,
+        routedTo: route[0]?.name ?? null,
+        routeLength: route.length,
+      },
+      201,
+    );
+  },
+);
 
 app.get("/api/questions/:id/wait", async (c) => {
   const team = authTeam(c);
