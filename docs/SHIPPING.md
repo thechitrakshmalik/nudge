@@ -531,9 +531,26 @@ for an update.
   putting every caller on earth in one bucket. A forged header is ignored; a
   real address is honoured. The global limits remain as a backstop, but they
   are not what is carrying this.
-- **The iOS 17.0 deployment target has never run on iOS 17 or 18.** Only the
-  iOS 26.5 runtime is installed locally. The target builds, but "builds" and
-  "works there" are different claims.
+- **The iOS 17.0 deployment target has never run on iOS 17 or 18, and on this
+  Mac it cannot.** Narrowed on 27 December, but not closed.
+
+  What is now certain: the app cannot fail on iOS 17 for want of an API. The
+  deployment target is 17.0 and there is not one `#available` or `@available`
+  anywhere in `Pager/` or `NudgeContent/` — zero matches. Swift refuses to
+  compile a call to anything newer than the target unless it is guarded, and
+  there is nothing to guard, so every API in use existed in iOS 17.0.
+
+  What is still unknown: whether it *looks and behaves* right there. SwiftUI
+  moves layout between versions and notification presentation is exactly the
+  sort of thing that shifts.
+
+  Why it stays open: Apple no longer serves those runtimes to this toolchain.
+  Under Xcode 27.2, every one of 17.0, 17.2, 17.4, 17.5, 18.0, 18.1, 18.2,
+  18.4 and 18.5 answers `is not available for download`. The only installed
+  runtime is iOS 26.5, and it is the only one obtainable. Closing this needs
+  a runtime image downloaded by hand from developer.apple.com and added with
+  `xcrun simctl runtime add` — and even then Xcode 27 may refuse one that
+  old — or a physical device running iOS 17 or 18.
 
 ## Fixed on 27 December
 
@@ -743,11 +760,24 @@ build command — stopped working. package.json and the lock were untouched and
 `npm ci` restores it, so the deploy was never at risk, but a plain
 `npm install` is needed afterwards before anything local will build.
 
-### Scrolled content under the status bar: withdrawn, not fixed
+### Scrolled content under the status bar: withdrawn, then verified
 
 The bullet was stale. `4b0a1b2`, "Pin the welcome masthead", fixed this seven
 minutes after the bullet was written; the masthead has had its own background
 and sat outside the ScrollView ever since. Nothing to change.
+
+That withdrawal was made by reading the code and the history, not by looking
+at the screen, and it was listed as such until 27 December, when it was
+actually run. At the default text size the welcome screen does not scroll at
+all — everything fits, so the bug could not appear and running it would have
+proved nothing. Forced to overflow with
+
+```
+xcrun simctl ui <udid> content_size accessibility-extra-extra-extra-large
+```
+
+the content scrolls behind the masthead and stops at its divider. The status
+bar stays clear. Withdrawn correctly, and now seen.
 
 ## Testing against a real team
 
